@@ -1,734 +1,230 @@
+<script lang="ts" context="module">
+    // Colors outlive this page, so they are only restored the first time it opens. Coming back
+    // from another page must not undo changes.
+    let colorsRestored = false;
+</script>
+
 <script lang="ts">
-
-    import Stats from "../components/Stats.svelte";
-    import LoadingPopup from "../components/LoadingPopup.svelte";
-    import PresetPopup from "../components/PresetPopup.svelte";
-    import ErrorComp from "../components/ErrorComp.svelte";
-
-    import LogoUpload from "../components/LogoUpload.svelte";
-    import { currentColor } from "../stores/Presets";
-    import { logos } from "../stores/Logos";
-    import ColorPicker, { ChromeVariant } from 'svelte-awesome-color-picker';
-    import { onMount } from "svelte";
-    
-    
+    import { onMount } from 'svelte';
+    import { page } from '$app/stores';
+    import Icon from '../components/Icon.svelte';
+    import Toast from '../components/Toast.svelte';
+    import ColorsPanel from '../components/editor/ColorsPanel.svelte';
+    import MatchPanel from '../components/editor/MatchPanel.svelte';
+    import PresetsPanel from '../components/editor/PresetsPanel.svelte';
+    import PreviewPanel from '../components/editor/PreviewPanel.svelte';
+    import TeamsPanel from '../components/editor/TeamsPanel.svelte';
+    import { layers } from '../stores/Layers';
+    import { logos } from '../stores/Logos';
+    import { currentColor } from '../stores/Presets';
+    import { notify } from '../stores/Toast';
+    import { buildOutput, sameOutput } from '../utils/output';
+    import { PANELS, panelOf } from '../utils/panels';
 
     export let data;
-    const { supabase, user } = data;
-    let stats: App.LocalMatch[] = [];
-    let player = '';
-    let value = 0;
-    let btname = "ATK";
-    let rtname = "DEF";
-    let searchTerm = '';
-    let selection: App.LocalMatch[] = [];
 
+    const REGIONS = ['na', 'eu', 'ap', 'kr', 'latam', 'br'];
 
-    let showPopup = false;
-    let showError = true;
-    let popupMessage = "";
-    let errorMessage = '';
+    let loading = true;
+    let loadError = '';
+    let searching = false;
+    let sending = false;
+
+    let matches: App.LocalMatch[] = [];
+    let selected = 0;
+    let leftName = 'ATK';
+    let rightName = 'DEF';
+
     let region = 'na';
+    let search = '';
+    // Whose matches are shown, which stays the same while typing a new search
+    let player = { name: '', tag: '', region };
     let notice = '';
 
-    let colors: App.ColorPreset = {
-        preset_id: $currentColor.preset_id ?? 0,
-        leftbgcolor: $currentColor.leftbgcolor ?? '#c2ae75',
-        leftbigtextcolor: $currentColor.leftbigtextcolor ??'#131313',
-        leftsmalltextcolor: $currentColor.leftsmalltextcolor ?? '#db3131',
-        
-        rightbgcolor: $currentColor.rightbgcolor ?? '#131313',
-        rightbigtextcolor: $currentColor.rightbigtextcolor ?? '#c2ae75',
-        rightsmalltextcolor:  $currentColor.rightsmalltextcolor ?? '#ffffff',
+    // What the output page shows right now, as far as this page knows
+    let lastOutput: App.Output | null = null;
 
-        mvpbannerbgcolor: $currentColor.mvpbannerbgcolor ?? '#db3131',
-        mvpbannertextcolor:  $currentColor.mvpbannertextcolor ?? '#131313',
-        mvpagentcolor:  $currentColor.mvpagentcolor ?? '#ffffff',
-        mvptextcolor: $currentColor.mvptextcolor ?? '#c2ae75',
-        globaltextcolor: $currentColor.globaltextcolor ?? '#c2ae75',
-        font: $currentColor.font ?? 'Arial',
-        share_code: $currentColor.share_code ?? 'BTU17Y',
-    }
+    $: ({ supabase, user } = data);
+    $: panel = panelOf($page.url);
+    $: match = matches[selected] as App.LocalMatch | undefined;
+    $: output = match && buildOutput(match, { left: leftName, right: rightName }, $currentColor, $logos, $layers);
 
-    $: if ($currentColor) {
-        colors.preset_id = $currentColor.preset_id
-        colors.leftbgcolor = $currentColor.leftbgcolor
-        colors.leftbigtextcolor = $currentColor.leftbigtextcolor
-        colors.leftsmalltextcolor = $currentColor.leftsmalltextcolor
+    // Discord users get their username in the address instead of an ID
+    $: username = user?.app_metadata.provider === 'discord' ? user.user_metadata.full_name : user?.id;
+    $: outputUrl = username ? `/${encodeURIComponent(username)}/output` : undefined;
 
-        colors.rightbgcolor = $currentColor.rightbgcolor
-        colors.rightbigtextcolor = $currentColor.rightbigtextcolor
-        colors.rightsmalltextcolor = $currentColor.rightsmalltextcolor
+    $: status = !user
+        ? ('loggedout' as const)
+        : sending
+          ? ('sending' as const)
+          : !lastOutput
+            ? ('empty' as const)
+            : output && sameOutput(output, lastOutput)
+              ? ('sent' as const)
+              : ('changed' as const);
 
-        colors.mvpbannerbgcolor = $currentColor.mvpbannerbgcolor
-        colors.mvpbannertextcolor = $currentColor.mvpbannertextcolor
-        colors.mvpagentcolor = $currentColor.mvpagentcolor
-        colors.mvptextcolor = $currentColor.mvptextcolor
-        colors.globaltextcolor = $currentColor.globaltextcolor
-        colors.font = $currentColor.font
-        colors.share_code = $currentColor.share_code
-
-    }
-    
-    currentColor.set(colors)
-
-
-
-    async function searchPlayers() {
-        let terms = searchTerm.split("#");
-        if (terms.length !== 2 || !terms[0].trim() || !terms[1].trim()) {
-            triggerError("Player tag must be in 'Name#Tag' format (e.g., 'Player#1234').");
+    function searchPlayer() {
+        const [name, tag, ...rest] = search.split('#').map((part) => part.trim());
+        if (!name || !tag || rest.length > 0) {
+            notify('error', 'Enter the player as Name#Tag, for example Player#1234.');
             return;
         }
+        return loadMatches({ name, tag, region });
+    }
 
-
-        showPopup = true;
-        popupMessage = `"Loading player data for ${searchTerm}"`
-
-        try{
-            const response = await fetch(`/api/match?${new URLSearchParams({ region, name: terms[0].trim(), tag: terms[1].trim() })}`);
+    async function loadMatches(query: typeof player) {
+        searching = true;
+        try {
+            const response = await fetch(`/api/match?${new URLSearchParams(query)}`);
             if (!response.ok) {
                 const body = await response.json().catch(() => null);
                 throw new Error(body?.error ?? 'Failed to load matches, please try again later.');
             }
-            else {
-                selection = await response.json();
-                value = 0;
-                player = terms[0];
-                notice = response.headers.get('x-match-notice') ?? '';
-                selection[value].red_team.team_name = rtname;
-                selection[value].blue_team.team_name = btname;
-            }
-        } catch (err) {
-            console.error(err);
-            triggerError(err instanceof Error ? err.message : String(err));
+            matches = await response.json();
+            selected = 0;
+            player = query;
+            notice = response.headers.get('x-match-notice') ?? '';
+        } catch (error) {
+            console.error(error);
+            notify('error', error instanceof Error ? error.message : String(error));
         } finally {
-            showPopup = false;
+            searching = false;
         }
     }
 
-    async function gotoOutput(currentmatch: App.LocalMatch, colors: App.ColorPreset) {
-        if (!currentmatch) {
-            triggerError("No match data available to export.");
-            return;
-        }
+    async function send() {
+        if (!user || !output || sending) return;
 
-        const stat = await outputMatch(currentmatch, colors)
-        //If provider is discord, lets use their discord username instead of the id
-        let username = user?.id ?? ''
-        if (user?.app_metadata.provider === 'discord') {
-            username = user?.user_metadata.full_name
-        }
-        if (stat.status === 200) {
-            //goto(`${username}/output`)
-            window.open(`/${encodeURIComponent(username)}/output`, '_blank');
-        }        
-    }
-
-    async function outputMatch(currentmatch: App.LocalMatch, colors: App.ColorPreset) {
-        if (!currentmatch) {
-            triggerError("No match data available to update.");
-            return { status: 400, error: 'No match data' };
-        }
-
-        const finalobject = {
-            current_match: { ...currentmatch, logos: $logos },
-            current_preset: colors
-        }
-
-        //Try and move this to the server if possible
-        if (!user?.id) {
-            //console.error('User ID is missing');
-            triggerError('User ID is missing! Are you logged in?');
-            return { status: 400, error: 'User ID is missing' };
-        }
-
+        const sent = output;
+        sending = true;
         try {
-            const { data, error } = await supabase
+            const { data: rows, error } = await supabase
                 .schema('stats')
                 .from('users')
-                .update(finalobject)
+                .update(sent)
                 .eq('user_id', user.id)
                 .select('user_id');
+            if (error) throw error;
+            if (rows.length === 0) throw new Error('Your output was not found. Please log out and in again.');
 
-        if (error) {
-            triggerError(`Supabase Error: ${error.message}`);
-            return { status: 404, error: error.message };
-        }
-
-        console.log('Update Successful:', data);
-        return { status: 200, data: data };
-
+            lastOutput = sent;
+            notify('success', 'Sent to your output.');
         } catch (error) {
-            console.error('Unexpected Error:', error);
-            triggerError('Error when updating match, please try again later.');
-            return { status: 500, error: 'Internal Server Error' };
+            console.error('Could not send the output:', error);
+            notify('error', `Not sent: ${(error as { message?: string })?.message || 'please try again later.'}`);
+        } finally {
+            sending = false;
         }
     }
 
-    function getTimeAgo(timestamp: string | Date): string {
-        try {
-            const now = new Date();
-            const then = timestamp instanceof Date ? timestamp : new Date(timestamp);
-            
-            if (isNaN(then.getTime())) {
-                throw new Error('Invalid date');
-            }
+    /** Continues with what was sent last, instead of starting over with the default names and colors. */
+    function restore(sent: App.Output) {
+        // What was saved can have any shape, and something broken is not even the same as itself
+        if (!sameOutput(sent, sent)) return;
 
-            const diff = Math.floor((now.getTime() - then.getTime()) / 1000);
+        lastOutput = sent;
+        leftName = sent.current_match.blue_team.team_name;
+        rightName = sent.current_match.red_team.team_name;
+        if (!colorsRestored) currentColor.set(sent.current_preset);
+        colorsRestored = true;
 
-            if (diff < 60) return `${diff} ${diff === 1 ? 'second' : 'seconds'} ago`;
-            if (diff < 3600) {
-                const minutes = Math.floor(diff / 60);
-                return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
-            }
-            if (diff < 86400) {
-                const hours = Math.floor(diff / 3600);
-                return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
-            }
-            if (diff < 2592000) {
-                const days = Math.floor(diff / 86400);
-                return `${days} ${days === 1 ? 'day' : 'days'} ago`;
-            }
-            if (diff < 31536000) {
-                const months = Math.floor(diff / 2592000);
-                return `${months} ${months === 1 ? 'month' : 'months'} ago`;
-            }
-            const years = Math.floor(diff / 31536000);
-            return `${years} ${years === 1 ? 'year' : 'years'} ago`;
-        } catch (error) {
-            console.error('Error parsing date:', error);
-            return 'Invalid date';
-        }
-    }
-
-    let errorTimer: ReturnType<typeof setTimeout> | undefined;
-
-    function triggerError(message: string) {
-        clearTimeout(errorTimer);
-        errorMessage = message;
-        showError = true;
-        errorTimer = setTimeout(() => {
-            showError = false;
-        }, 5000);
-    }
-
-    function swapColors() {
-        //This basically needs to take blue team and make it red team, and vice versa
-        const tempLeft = colors.leftbgcolor;
-        const tempLeftBig = colors.leftbigtextcolor;
-        const tempLeftSmall = colors.leftsmalltextcolor;
-
-        colors.leftbgcolor = colors.rightbgcolor;
-        colors.leftbigtextcolor = colors.rightbigtextcolor;
-        colors.leftsmalltextcolor = colors.rightsmalltextcolor;
-        colors.rightbgcolor = tempLeft;
-        colors.rightbigtextcolor = tempLeftBig;
-        colors.rightsmalltextcolor = tempLeftSmall;
-
-        // Trigger reactivity for the entire object
-        colors = { ...colors };
+        // The saved match replaces the loaded one, since its sides may have been swapped. It can also
+        // be too old to have been loaded.
+        matches = [sent.current_match, ...matches.filter(({ match_id }) => match_id !== sent.current_match.match_id)].sort(
+            (a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
+        );
+        selected = matches.indexOf(sent.current_match);
     }
 
     function swapSides() {
-        // Create copies to ensure Svelte detects the change
-        const blue_team_copy = { ...selection[value].blue_team };
-        const red_team_copy = { ...selection[value].red_team };
-        const tempbtname = btname; 
-
-        // Swap team data
-        selection[value].blue_team = red_team_copy;
-        btname = rtname; // Update blue team display name
-        selection[value].blue_team.team_id = red_team_copy.team_id;
-        for (const p of selection[value].blue_team.players) {
-            p.team = red_team_copy.team_id;
-        }
-
-        selection[value].red_team = blue_team_copy;
-        rtname = tempbtname; // Update red team display name
-        selection[value].red_team.team_id = blue_team_copy.team_id;
-        for (const p of selection[value].red_team.players) {
-            p.team = blue_team_copy.team_id;
-        }
-
+        if (!match) return;
+        matches[selected] = { ...match, blue_team: match.red_team, red_team: match.blue_team };
+        [leftName, rightName] = [rightName, leftName];
         logos.update((current) => ({ ...current, left: current.right, right: current.left }));
-
-        // Trigger reactivity for the `selection` array to ensure re-render
-        selection = [...selection];
-        
     }
 
-    let initialized = false;
+    function swapColors() {
+        currentColor.update((colors) => ({
+            ...colors,
+            leftbgcolor: colors.rightbgcolor,
+            leftbigtextcolor: colors.rightbigtextcolor,
+            leftsmalltextcolor: colors.rightsmalltextcolor,
+            rightbgcolor: colors.leftbgcolor,
+            rightbigtextcolor: colors.leftbigtextcolor,
+            rightsmalltextcolor: colors.leftsmalltextcolor
+        }));
+    }
+
+    // Handled in onMount. Without this, a failure while the server renders the page would crash the server.
+    data.statsPromise.catch(() => {});
+
     onMount(async () => {
-        const result = await data.statsPromise;
-        stats = result.stats as App.LocalMatch[];
-        player = result.player.split('#')[0];
-        searchTerm = result.player;
-        notice = result.notice;
-        selection = stats;
-        if (selection.length > 0) {
-            selection[value].red_team.team_name = rtname;
-            selection[value].blue_team.team_name = btname;
+        try {
+            const result = await data.statsPromise;
+            matches = result.stats;
+            search = result.player;
+            region = REGIONS.includes(result.region) ? result.region : 'na';
+            const [name, tag] = result.player.split('#');
+            player = { name, tag, region };
+            notice = result.notice;
+            if (result.lastOutput) restore(result.lastOutput);
+        } catch (error) {
+            console.error('Failed to load the editor:', error);
+            loadError = error instanceof Error ? error.message : String(error);
+        } finally {
+            loading = false;
         }
-
-        initialized = true;
     });
-
-
 </script>
-<div>
-{#await data.statsPromise}
 
-    <div class="flex justify-center items-center h-screen bg-slate-500">
-        <p class="text-white text-2xl">Loading match data...</p>
-    </div>
-{:then}
-    {#if initialized}
-        
-        {#if showError}
-            <ErrorComp message = {errorMessage}/>
-        {/if}
+<Toast />
 
-        <LoadingPopup {showPopup} message= {popupMessage} />
-        <!-- Top Div -->
-        <div class="flex justify-between items-center px-4 bg-slate-500 gap-3">
-            <!-- Match Selection -->
-            <div class="flex-[1.5] min-w-[150px]">
-                <h1 class="text-white"> Choose a match :</h1>
-                
-                <select
-                class="py-3 px-4 pe-9 block w-full border-gray-200 
-                rounded-lg text-sm text-black focus:border-blue-500 focus:ring-blue-500 
-                disabled:opacity-50 disabled:pointer-events-none" 
-                value={value}
-                onchange={(event) => {
-                    value = event.currentTarget.selectedIndex;
-                    selection[value].red_team.team_name = rtname;
-                    selection[value].blue_team.team_name = btname;
-                    }
-                }
-                >
-                {#each selection as item}
-                    <option value={item.index}>
-                        {item.mapName} ({getTimeAgo(item.startTime)})
-                    </option>
-                {/each}
-                </select>
-            </div>
-            
-            <!-- Region Selection -->
-            <div class="flex-1 min-w-[30px]">
-                <label for="region" class="block mb-2 px-2 text-sm font-medium text-gray-900 dark:text-white">Region</label>
-                <select 
-                id="region" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5"
-                onchange={(event) => {
-                    region = event.currentTarget.value;
-                }}
-                >
-                    <option value="na">NA</option>
-                    <option value="eu">EU</option>
-                    <option value="ap">AP</option>
-                    <option value="kr">KR</option>
-                </select>
-            </div>
+<div class="flex flex-col lg:grid lg:h-full lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)]">
+    <header class="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-4 py-3 lg:col-span-2 lg:h-16">
+        <h1 class="heading text-3xl">Scoreboard</h1>
+        <form class="flex w-full min-w-0 gap-2 sm:ml-auto sm:w-auto" on:submit|preventDefault={searchPlayer}>
+            <select class="field w-24 shrink-0 pr-8" aria-label="Region" bind:value={region}>
+                {#each REGIONS as id (id)}<option value={id}>{id.toUpperCase()}</option>{/each}
+            </select>
+            <input type="search" class="field min-w-0 sm:w-64" aria-label="Player" placeholder="Name#Tag" bind:value={search}>
+            <button type="submit" class="btn" disabled={searching || loading}>
+                <Icon name="search" size={16} />{searching ? 'Searching…' : 'Search'}
+            </button>
+        </form>
+    </header>
 
-            <!-- Add Match Reload Button -->
-            <div class="flex-1 min-w-[120px]">
-                <div class="text-white text-lg">
-                    Current Player: {player}
-                </div>
-                <button type="submit" onclick={() => searchPlayers()} class="text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-6 py-3 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800">Reload Matches</button>
-            </div>
-
-
-            
-
-            <!-- Search Bar -->
-            <form class="flex-[3] min-w-[400px]">   
-                <label for="default-search" class="mb-2 text-sm font-medium text-gray-900 sr-only dark:text-white">Search</label>
-                <div class="relative">
-                    <div class="absolute inset-y-0 start-0 flex items-center ps-3 pointer-events-none">
-                        <!-- This is the search icon -->
-                        <svg class="w-4 h-4 text-gray-500 dark:text-gray-400" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20">
-                            <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m19 19-4-4m0-7A7 7 0 1 1 1 8a7 7 0 0 1 14 0Z"/>
-                        </svg>
-                    </div>
-                    <input type="search"  bind:value={searchTerm} id="default-search" class="block w-full p-4 ps-10 text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="Search Players..." required />
-                    <button onclick={() => searchPlayers()} type="submit" class="text-white absolute end-2.5 bottom-2.5 bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-4 py-2 dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">Search</button>
-                </div>
-            </form>
-
-            <div class="flex flex-row gap-2">
-                <!-- Update Output -->
-                <div class="flex-1 min-w-[150px]">
-                    <button 
-                        type="submit" 
-                        onclick={() => outputMatch(selection[value], colors)} 
-                        class="w-full text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-6 py-3 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800"
-                    >
-                        Update Output
-                    </button>
-                </div>
-
-                <!-- Goto Page -->
-                <div class="flex-1 min-w-[150px]">
-                    <button 
-                        type="submit" 
-                        onclick={() => gotoOutput(selection[value], colors)} 
-                        class="w-full text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-6 py-3 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800"
-                    >
-                        Export to Page
-                    </button>
-                </div>
-            </div>
-
-
-            <div>
-                <PresetPopup 
-                    supabase = {supabase}
-                    userid = {user?.id}
-                />
-            </div>
-
-
-
-
-                
+    {#if loadError}
+        <div class="p-10 text-center lg:col-span-2">
+            <h2 class="heading text-3xl">The editor could not be loaded</h2>
+            <p class="mt-3 text-muted">{loadError}</p>
+            <button type="button" class="btn btn-primary mt-5" on:click={() => location.reload()}>Try again</button>
         </div>
-
-        {#if notice}
-            <p class="bg-slate-500 px-4 pt-2 text-white">{notice}</p>
-        {/if}
-
-        <!-- <div class="w-[1280px] h-[720px]"> -->
-        <!-- Main Bottom Div -->
-        <div class="flex flex-row py-5 bg-slate-500">
-            <!-- Colors -->
-            <div class="bg-slate-600 flex flex-col min-w-[10%] z-20">
-                <!-- Edit Players Name -->
-                <div class = "mx-2 py-2">
-                    <label for="blue_team" class="block mb-2 text-sm font-medium text-gray-900 dark:text-white">Left Team Name</label>
-                    <input type="text" bind:value={btname} oninput={() => {
-                        selection[value].blue_team.team_name = btname.substring(0,5);
-                    }} id="blue_team" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="John" required />
+    {:else}
+        <section class="order-last flex min-w-0 flex-col gap-4 border-line bg-panel p-4 lg:order-none lg:py-6 lg:overflow-y-auto lg:border-r">
+            <h2 class="heading">{PANELS.find(({ id }) => id === panel)?.label}</h2>
+            {#if loading}
+                <div class="flex animate-pulse flex-col gap-2" role="status" aria-label="Loading">
+                    {#each [1, 2, 3, 4, 5] as i (i)}<div class="h-[4.5rem] rounded bg-raised"></div>{/each}
                 </div>
+            {:else if panel === 'teams'}
+                <TeamsPanel bind:leftName bind:rightName />
+            {:else if panel === 'colors'}
+                <ColorsPanel />
+            {:else if panel === 'presets'}
+                <PresetsPanel {supabase} userid={user?.id} />
+            {:else}
+                <MatchPanel {matches} bind:selected player={player.name} {notice} {searching} onrefresh={() => loadMatches(player)} />
+            {/if}
+        </section>
 
-                <LogoUpload
-                    label="Left Team Logo"
-                    logo={$logos.left}
-                    onchange={(logo) => logos.update((current) => ({ ...current, left: logo }))}
-                    onerror={triggerError}
-                />
-                <LogoUpload
-                    label="Event Logo"
-                    logo={$logos.event}
-                    onchange={(logo) => logos.update((current) => ({ ...current, event: logo }))}
-                    onerror={triggerError}
-                />
-
-                <!-- We can make this custom, refer to doc for creating custom components. -->
-                <ColorPicker
-                    on:input={(event) => {
-                        colors.leftbgcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "Left BG"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.leftbgcolor}
-                    --cp-bg-color="{colors.leftbgcolor}"
-                    --cp-text-color="black"
-                    --picker-indicator-size="10px"
-                    --input-size="25px"
-        
-                />
-        
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.leftbigtextcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "Left Text"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.leftbigtextcolor}
-        
-                />
-        
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.leftsmalltextcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "Left Accent"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.leftsmalltextcolor}
-        
-                />
-
-                <br>
-
-        
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.mvpbannerbgcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "MVP Banner BG"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.mvpbannerbgcolor}
-        
-                />
-
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.mvpbannertextcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "MVP Banner Text"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.mvpbannertextcolor}
-        
-                />
-
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.mvpagentcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "MVP Agent Text"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.mvpagentcolor}
-        
-                />
-
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.mvptextcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "MVP Name"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.mvptextcolor}
-        
-                />
-
-                <ColorPicker
-                on:input={(event) => {
-                    
-                    colors.globaltextcolor = event.detail.hex as string;
-                    currentColor.set(colors);
-                }}
-                label = "General Text"
-                components={ChromeVariant} 
-                sliderDirection="horizontal"
-                hex = {colors.globaltextcolor}
-        
-                />
-
-                <br>
-
-                <!-- Swap Colors -->
-                <div class="flex w-[120px] items-center">
-                    <button 
-                        type="submit" 
-                        onclick={() => swapColors()} 
-                        class="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition">
-                        Swap Colors
-                    </button>
+        <section class="flex min-w-0 flex-col gap-4 p-4 lg:overflow-y-auto lg:p-6">
+            {#if output}
+                <PreviewPanel {output} {status} {outputUrl} onsend={send} onswapsides={swapSides} onswapcolors={swapColors} />
+            {:else if loading}
+                <div class="flex aspect-[1253/711] w-full animate-pulse items-center justify-center rounded bg-panel text-muted">
+                    Loading matches…
                 </div>
-
-
-
-
-
-
-
-
-            </div>
-            
-            <!-- Stats -->
-                <div class="min-w-0 flex-1 px-5">
-                    {#if selection[value]}
-                        <Stats 
-                            playerData={selection[value]}
-                            colors = {colors}
-                            logos = {$logos}
-                        />
-                    {/if}
-                </div>
-
-            <!-- Other Dropdowns -->
-            <div class="bg-slate-600 flex flex-col min-w-[10%] z-20">
-                
-                <!-- <FontPopup/> -->
-                <div class ="mx-2 py-1">
-                    <label for="red_team" class="block mb-2 text-sm font-medium text-gray-900 dark:text-white">Right Team</label>
-                    <input type="text" bind:value={rtname} oninput={() => {
-                            selection[value].red_team.team_name = rtname.substring(0,5);
-                    }} id="red_team" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="John" required />
-                </div>
-
-
-
-                <LogoUpload
-                    label="Right Team Logo"
-                    logo={$logos.right}
-                    onchange={(logo) => logos.update((current) => ({ ...current, right: logo }))}
-                    onerror={triggerError}
-                />
-                <LogoUpload
-                    label="Sponsor Logo"
-                    logo={$logos.sponsor}
-                    onchange={(logo) => logos.update((current) => ({ ...current, sponsor: logo }))}
-                    onerror={triggerError}
-                />
-
-                <!-- Right colors -->
-                <div class="flex flex-col">
-                    <!-- We can make this custom, refer to doc for creating custom components. -->
-                    <ColorPicker
-                    on:input={(event) => {
-                        colors.rightbgcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "Right BG"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.rightbgcolor}
-                    --cp-bg-color="{colors.rightbgcolor}"
-                    --cp-text-color="black"
-                    --picker-indicator-size="10px"
-                    --input-size="25px"
-                    --position="responsive-x"
-
-                    
-        
-                    />
-        
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.rightbigtextcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "Right Text"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.rightbigtextcolor}
-            
-                    />
-            
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.rightsmalltextcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "Right Accent"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.rightsmalltextcolor}
-            
-                    />
-                    <br>
-                    
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.mvpbannerbgcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "MVP Banner BG"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.mvpbannerbgcolor}
-            
-                    />
-
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.mvpbannertextcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "MVP Banner Text"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.mvpbannertextcolor}
-            
-                    />
-
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.mvpagentcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "MVP Agent Text"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.mvpagentcolor}
-            
-                    />
-
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.mvptextcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "MVP Name"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.mvptextcolor}
-            
-                    />
-
-                    <ColorPicker
-                    on:input={(event) => {
-                        
-                        colors.globaltextcolor = event.detail.hex as string;
-                        currentColor.set(colors);
-                    }}
-                    label = "General Text"
-                    components={ChromeVariant} 
-                    sliderDirection="horizontal"
-                    hex = {colors.globaltextcolor}
-                    />
-
-                    <br>
-
-                    <div class="flex w-[120px] items-center">
-                        <button 
-                            type="submit" 
-                            onclick={() => swapSides()} 
-                            class="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition">
-                            Swap Sides
-                        </button>
-                    </div>
-
-
-                </div>
-            </div>
-
-        </div>
+            {/if}
+        </section>
     {/if}
-{:catch error}
-    <div class="flex justify-center items-center h-screen bg-slate-500">
-        <p class="text-white text-2xl">Error loading data: {error.message}</p>
-    </div>
-{/await}
 </div>
-

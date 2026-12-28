@@ -1,8 +1,10 @@
 <script lang="ts">
+    import Icon from './Icon.svelte';
+    import { notify } from '../stores/Toast';
+
     export let label: string;
     export let logo: string | undefined;
     export let onchange: (logo: string | undefined) => void;
-    export let onerror: (message: string) => void;
 
     const MAX_SIZE = 400;
 
@@ -38,7 +40,7 @@
             onchange(await shrink(file));
         } catch (error) {
             console.error('Could not read the logo:', error);
-            onerror(`"${file.name}" is not an image that can be used as a logo.`);
+            notify('error', `"${file.name}" is not an image that can be used as a logo.`);
         } finally {
             // Allows picking the same file again
             input.value = '';
@@ -46,21 +48,25 @@
     }
 </script>
 
-<div class="mx-2 py-1 text-sm text-white">
-    <div class="mb-1">{label}</div>
-    <div class="flex items-center gap-2">
-        <label class="flex h-12 w-20 cursor-pointer items-center justify-center rounded-lg bg-slate-800 p-1 hover:bg-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
-            {#if logo}
-                <img src={logo} alt="{label} preview" class="h-full w-full object-contain">
-            {:else}
-                Upload
-            {/if}
-            <input type="file" accept="image/*" class="sr-only" aria-label={label} on:change={pick}>
-        </label>
+<div class="text-sm">
+    <div class="mb-1.5 flex h-5 items-center justify-between gap-2">
+        <span class="truncate text-muted">{label}</span>
         {#if logo}
-            <button type="button" class="hover:underline" aria-label="Remove {label}" on:click={() => onchange(undefined)}>
-                Remove
+            <button type="button" class="text-muted hover:text-accent" aria-label="Remove {label}" on:click={() => onchange(undefined)}>
+                <Icon name="trash" size={16} />
             </button>
         {/if}
     </div>
+    <label
+        class="flex h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded border bg-raised p-3 text-muted transition-colors focus-within:border-accent hover:border-muted hover:text-fg
+        {logo ? 'border-line' : 'border-dashed border-line'}"
+    >
+        {#if logo}
+            <img src={logo} alt="{label} preview" class="h-full w-full object-contain">
+        {:else}
+            <Icon name="upload" size={20} />
+            Upload
+        {/if}
+        <input type="file" accept="image/*" class="sr-only" aria-label={label} on:change={pick}>
+    </label>
 </div>

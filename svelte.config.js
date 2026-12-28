@@ -29,8 +29,7 @@ const config = {
 					'data:',
 					'blob:',
 					'https://media.valorant-api.com',
-					'https://cdn.discordapp.com',
-					'https://www.vlr.gg'
+					'https://cdn.discordapp.com'
 				],
 				'connect-src': [
 					'self',

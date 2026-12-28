@@ -12,6 +12,7 @@ declare global {
 			displayName: string;
 			displayIcon: string;
 			splash: string;
+			listViewIcon: string;
 		}
 
 		interface ValorantAgent {
@@ -235,6 +236,21 @@ declare global {
 			region: string;
 			// Only on matches that were sent to the output page
 			logos?: Logos;
+			hideMap?: boolean;
+		}
+
+		// What gets saved for the output page
+		interface Output {
+			current_match: LocalMatch;
+			current_preset: ColorPreset;
+		}
+
+		// Parts of the scoreboard that can be hidden
+		interface Layers {
+			teamLogos: boolean;
+			event: boolean;
+			sponsor: boolean;
+			map: boolean;
 		}
 
 		// Images as data URLs

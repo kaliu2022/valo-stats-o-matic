@@ -16,15 +16,17 @@ export const load: PageLoad = async ({ fetch, parent }) => {
         // Logged in users get the matches of whoever was in the last match they sent to their output
         let puuids: string[] = [];
         let region = DEFAULT_PLAYER.region;
+        let lastOutput: App.Output | null = null;
         if (user?.id) {
             const { data, error } = await supabase
                 .schema('stats')
                 .from('users')
-                .select('current_match')
+                .select('current_match, current_preset')
                 .eq("user_id", user.id)
                 .maybeSingle();
 
             if (error) console.error('Failed to load the last match:', error);
+            if (data?.current_match && data.current_preset) lastOutput = data as App.Output;
 
             const lastMatch = data?.current_match as App.LocalMatch | null | undefined;
             const players = lastMatch?.red_team?.players;
@@ -48,6 +50,8 @@ export const load: PageLoad = async ({ fetch, parent }) => {
                 return {
                     stats,
                     player: player ? `${player.name}#${player.tag}` : `${DEFAULT_PLAYER.name}#${DEFAULT_PLAYER.tag}`,
+                    region,
+                    lastOutput,
                     notice: response.headers.get('x-match-notice') ?? ''
                 };
             }
@@ -59,6 +63,8 @@ export const load: PageLoad = async ({ fetch, parent }) => {
         return {
             stats: processMatches(await sample.json()),
             player: SAMPLE_PLAYER,
+            region,
+            lastOutput,
             notice: 'Showing sample data because live matches could not be loaded.'
         };
     })();

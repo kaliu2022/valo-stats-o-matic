@@ -2,8 +2,11 @@
 	import '../app.css';
 	import { invalidate } from '$app/navigation'
 	import { page } from '$app/stores';
+	import Icon from '../components/Icon.svelte';
+	import { PANELS, panelOf } from '../utils/panels';
 	const { data: propsData, children } = $props();
     const { supabase, session, user } = $derived(propsData);
+	const panel = $derived($page.url.pathname === '/' ? panelOf($page.url) : null);
 
 	
 	$effect(() => {
@@ -36,65 +39,71 @@
 
 </script>
 
-<div class="min-h-screen flex flex-col">
-	{#if !$page.data.hideHeader}
-  		<header class="bg-gray-500 flex items-center justify-between p-1 shadow-md">
-			<!-- Stats Link -->
-			<a 
-			href="/" 
-			class="text-xl font-semibold text-gray-800 hover:text-gray-600 transition ml-4"
-			>
-			Stats
+{#if $page.data.hideHeader}
+	<!-- The output page. Nothing may be drawn around or behind it, so that OBS shows the stream there. -->
+	{@render children()}
+{:else}
+	<div class="shell flex min-h-dvh flex-col lg:h-dvh lg:flex-row lg:overflow-hidden">
+		<nav
+			aria-label="Main"
+			class="flex shrink-0 items-stretch border-b border-line bg-panel lg:w-20 lg:flex-col lg:border-b-0 lg:border-r"
+		>
+			<a href="/" aria-label="Val StatOMatic" class="flex w-14 shrink-0 items-center justify-center font-display text-3xl leading-none lg:h-16 lg:w-full">
+				V<span class="text-accent">S</span>
 			</a>
-		
-			<!-- Login/Profile Section -->
-			{#if propsData.supabase}
-			<div class="ml-auto relative">
+
+			{#each PANELS as { id, label } (id)}
+				<a
+					href="/?panel={id}"
+					data-sveltekit-noscroll
+					data-sveltekit-keepfocus
+					aria-current={panel === id ? 'page' : undefined}
+					class="flex min-w-0 flex-1 flex-col items-center justify-center gap-1.5 border-b-2 py-3 text-xs font-medium transition-colors lg:flex-none lg:border-b-0 lg:border-l-2 lg:py-4 lg:pr-0.5
+					{panel === id ? 'border-accent bg-raised text-fg' : 'border-transparent text-muted hover:text-fg'}"
+				>
+					<Icon name={id} size={20} />
+					{label}
+				</a>
+			{/each}
+
+			<div class="flex w-14 shrink-0 flex-col items-center justify-center gap-3 lg:mt-auto lg:w-full lg:py-4">
 				{#if user}
-					<div class="flex items-center space-x-2">
-
-					<button
-						type="submit" 
-						class="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition"
-						onclick={signOut}
-					>
-					Logout
-					</button>
-
-					<div class="relative">
-						<img 
-						src={user.user_metadata.avatar_url} 
-						alt="User Profile" 
-						class="w-11 h-11 rounded-full border-2 border-gray-300 hover:border-blue-600 transition cursor-pointer"
+					{#if user.user_metadata.avatar_url}
+						<img
+							src={user.user_metadata.avatar_url}
+							alt="Logged in as {user.user_metadata.full_name ?? 'you'}"
+							title={user.user_metadata.full_name}
+							class="hidden h-9 w-9 rounded-full lg:block"
 						/>
-					</div>
-					</div>
+					{/if}
+					<button type="button" onclick={signOut} class="flex flex-col items-center gap-1.5 text-xs font-medium text-muted hover:text-fg">
+						<Icon name="logout" size={20} />
+						Log out
+					</button>
 				{:else}
-					<a
-						href="/auth/login/discord"
-						data-sveltekit-reload
-						class="inline-block bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition"
-					>
-						Login with Discord
+					<a href="/auth/login/discord" data-sveltekit-reload class="flex flex-col items-center gap-1.5 text-xs font-medium text-muted hover:text-fg">
+						<Icon name="login" size={20} />
+						Log in
 					</a>
 				{/if}
 			</div>
-			{/if}
-  		</header>
+		</nav>
 
-  	{/if}
-	<main class="flex-1 overflow-hidden">
-		{@render children()}
-	</main>
-	{#if !$page.data.hideHeader}
-	<footer class="flex flex-row items-center gap-4 bg-gray-800 text-white p-4">
-		<!-- Notice required by https://www.riotgames.com/en/legal -->
-		<p class="text-sm">
-			Valorant Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games.
-			Riot Games does not endorse or sponsor this project.
-		</p>
-		<a href="/tos" class="ml-auto shrink-0 hover:text-gray-400">Terms of Service</a>
-		<a href="/privacy" class="shrink-0 hover:text-gray-400">Privacy Policy</a>
-	</footer>
-	{/if}
-</div>
+		<div class="flex min-w-0 flex-1 flex-col">
+			<main class="min-h-0 flex-1 lg:overflow-y-auto">
+				{@render children()}
+			</main>
+			<footer class="flex shrink-0 flex-col gap-x-6 gap-y-2 border-t border-line px-4 py-2.5 text-xs text-muted md:flex-row md:items-center">
+				<!-- Notice required by https://www.riotgames.com/en/legal -->
+				<p>
+					Valorant Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games.
+					Riot Games does not endorse or sponsor this project.
+				</p>
+				<div class="flex shrink-0 gap-4 md:ml-auto">
+					<a href="/tos" class="hover:text-fg">Terms of Service</a>
+					<a href="/privacy" class="hover:text-fg">Privacy Policy</a>
+				</div>
+			</footer>
+		</div>
+	</div>
+{/if}

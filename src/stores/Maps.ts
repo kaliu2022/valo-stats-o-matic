@@ -28,7 +28,8 @@ async function updateMaps() {
         uuid: item.uuid,
         displayName: item.displayName,
         displayIcon: item.displayIcon,
-        splash: item.splash
+        splash: item.splash,
+        listViewIcon: item.listViewIcon
       }
     });
     

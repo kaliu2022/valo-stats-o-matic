@@ -57,11 +57,6 @@
         {#each sides as { side, team, logo: teamLogo, bg, text, accent } (side)}
             {@const mvp = team.players[0]}
             <div class="side {side}" style:--bg={bg} style:--text={text} style:--accent={accent}>
-                <!-- The map, dimmed, behind the header and MVP -->
-                <div class="art">
-                    {#if map}<img src={map.splash} alt="">{/if}
-                </div>
-
                 <div class="header">
                     {#if teamLogo}<img class="team-logo" src={teamLogo} alt="">{/if}
                     <div class="team">
@@ -90,7 +85,7 @@
                 <div class="lower">
                     <div class="block">
                         {#if side === 'left'}
-                            {#if map}<img class="map" src={map.splash} alt="">{/if}
+                            {#if map && !playerData.hideMap}<img class="map" src={map.splash} alt="">{/if}
                             <div class="tag map-tag">{playerData.mapName}</div>
                         {:else if logo.sponsor}
                             <img class="sponsor" src={logo.sponsor} alt="">
@@ -106,9 +101,6 @@
         {/each}
 
         <div class="centre">
-            <div class="art">
-                {#if map}<img src={map.splash} alt="">{/if}
-            </div>
             <div class="event">
                 {#if logo.event}<img src={logo.event} alt="">{/if}
             </div>
@@ -156,14 +148,9 @@
         white-space: nowrap;
     }
 
-    /* The app sets a font on every element, so it has to be replaced on every element here */
-    .scoreboard,
-    .scoreboard :global(*) {
-        font-family: 'Replica', 'Helvetica Neue', Arial, sans-serif;
-    }
+    .scoreboard { font-family: 'Replica', 'Helvetica Neue', Arial, sans-serif; }
 
-    .scoreboard :global(.num),
-    .scoreboard :global(.num *) {
+    .scoreboard :global(.num) {
         font-family: 'Foundry', 'Helvetica Neue', Arial, sans-serif;
     }
 
@@ -178,17 +165,19 @@
         height: 100%;
     }
 
-    .side {
-        background: var(--bg);
-        color: var(--text);
-    }
+    .side { color: var(--text); }
 
     .left { grid-area: left; }
     .right { grid-area: right; }
 
     .centre {
         grid-area: centre;
-        background: #161616;
+        /* See-through behind the header and MVP, like the sides, and solid behind the players */
+        background: linear-gradient(
+            rgb(22 22 22 / 0.8) var(--header),
+            rgb(22 22 22 / 0.88) 0 calc(var(--header) + var(--mvp)),
+            #161616 0
+        );
         color: var(--general);
         text-align: center;
     }
@@ -203,35 +192,14 @@
     .upper { top: calc(150 * var(--u)); }
     .under { top: calc(374 * var(--u)); }
 
-    .art {
-        position: absolute;
-        inset: 0 0 auto;
-        height: calc(var(--header) + var(--mvp));
-        overflow: hidden;
-    }
-
-    /* Every column shows its own part of one image that spans the whole scoreboard */
-    .art img {
-        position: absolute;
-        left: 0;
-        width: calc(1253 * var(--u));
-        max-width: none;
-        height: calc(var(--header) + var(--mvp));
-        object-fit: cover;
-        opacity: 0.4;
-    }
-
-    .centre .art { height: var(--header); }
-    .centre .art img { left: calc(-504 * var(--u)); }
-    .right .art img { left: calc(-749 * var(--u)); }
-
-    /* Header */
+    /* Header: see-through, so that the stream shows behind it in OBS */
     .header {
         position: relative;
         display: flex;
         align-items: center;
         gap: calc(12 * var(--u));
         padding: 0 calc(15 * var(--u)) calc(7 * var(--u)) calc(38 * var(--u));
+        background: color-mix(in srgb, var(--bg) 80%, transparent);
     }
 
     .team-logo {
@@ -270,10 +238,10 @@
         margin-left: 0;
     }
 
-    /* MVP: always dark, since presets pick its text colors for a dark background */
+    /* MVP: see-through as well, but always dark, since presets pick its text colors for a dark background */
     .mvp {
         position: relative;
-        background: linear-gradient(rgb(8 8 8 / 0.75), rgb(8 8 8 / 0.97) 90%);
+        background: rgb(0 0 0 / 0.88);
         overflow: hidden;
     }
 

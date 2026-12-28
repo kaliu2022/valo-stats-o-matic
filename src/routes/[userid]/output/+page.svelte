@@ -41,6 +41,6 @@
    {:else if data.loadFailed}
        <p>Could not load this output, please refresh the page.</p>
    {:else}
-       <p>No output found. Click "Update Output" on the scoreboard page first.</p>
+       <p>No output found. Click "Send to output" on the scoreboard page first.</p>
    {/if}
 </div>
