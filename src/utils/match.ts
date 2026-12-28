@@ -1,7 +1,7 @@
 export function processMatch(match: App.ValorantMatch) {
     const totalRounds = match.rounds.length;
     const teams: App.LocalTeam[] = [];
-    const firstkills: any = {};
+    const firstkills: Record<string, number> = {};
     let currentRound = -1;
     match.kills.forEach((kill) => {
         const itemRound = kill.round;
@@ -36,7 +36,7 @@ export function processMatch(match: App.ValorantMatch) {
             localPlayers.push(playerData)
         }
         localPlayers.sort((a, b) => a.team.localeCompare(b.team) || b.acs - a.acs)
-        let teamData = {
+        const teamData = {
             team_id : team.team_id,
             //team_name: team.team_id.toLowerCase() === "red" ? (rtname || "ATK") : (team.team_id.toLowerCase() === "blue" ? (btname || "DEF") : ""),
             team_name: team.team_id.toLowerCase() === "red" ? ("ATK") : (team.team_id.toLowerCase() === "blue" ? ("DEF") : ""),
@@ -70,6 +70,11 @@ export function processMatches(data: App.APIResponse) {
         const valorantMatch = match as App.ValorantMatch;
         if (valorantMatch.metadata.queue.mode_type == "Standard") {
             const m = processMatch(match as App.ValorantMatch)
+            if (!m.red_team?.players.length || !m.blue_team?.players.length) {
+                //the scoreboard needs an MVP on both sides, so we skip matches with an empty team.
+                console.warn(`Skipping match with ID ${m.match_id} because a team has no players`);
+                return;
+            }
             m.index = idx;
             idx++;
             selection.push(m);

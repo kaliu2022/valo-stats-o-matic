@@ -109,7 +109,7 @@ async function getPresets(userid: string | null, supabase: SupabaseClient) {
 
 }
 
-async function updateUserPreset(data: any, supabase: SupabaseClient) {
+async function updateUserPreset(data: { userId?: string; preset?: App.ColorPreset }, supabase: SupabaseClient) {
   const { userId, preset } = data;
 
   if (!userId || !preset) {

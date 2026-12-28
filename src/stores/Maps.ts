@@ -20,7 +20,7 @@ async function updateMaps() {
   const newdata: Record<string, App.ValorantMap> = {};
   
   try {
-    const response = await fetch('https://valorant-api.com/v1/maps');
+    const response = await fetch('https://valorant-api.com/v1/maps', { signal: AbortSignal.timeout(8000) });
     const data = await response.json();
     
     data.data.forEach((item: App.ValorantMap) => {

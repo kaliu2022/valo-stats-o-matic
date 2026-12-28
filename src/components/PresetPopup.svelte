@@ -1,10 +1,10 @@
 <script lang="ts">
-    import { getContext, onMount } from "svelte";
+    import { onMount } from "svelte";
     import { get } from "svelte/store";
     import { presets, currentColor } from "../stores/Presets";
-    import type { SupabaseClient, User } from '@supabase/supabase-js'
+    import type { SupabaseClient } from '@supabase/supabase-js'
 
-    export let supabase: SupabaseClient<any, "stats", any>;
+    export let supabase: SupabaseClient;
     export let userid: string | undefined;
     let isPopOpen = false;
     let presetName = "Preset";
@@ -14,6 +14,25 @@
     let presetView: 'main' | 'save' | 'delete' | 'update' | 'share' = 'main';
     //const supabase: SupabaseClient = { supabaseC }
     //const user: any = getContext('user');
+
+    function toColorPreset(preset: App.DatabaseColorPresetResponse): App.ColorPreset {
+        return {
+            preset_id: preset.preset_id,
+            leftbgcolor: preset.left_background,
+            leftbigtextcolor: preset.left_bigtext,
+            leftsmalltextcolor: preset.left_smalltext,
+            rightbgcolor: preset.right_background,
+            rightbigtextcolor: preset.right_bigtext,
+            rightsmalltextcolor: preset.right_smalltext,
+            mvpbannerbgcolor: preset.mvpbanner_background,
+            mvpbannertextcolor: preset.mvpbanner_text,
+            mvpagentcolor: preset.mvp_agent,
+            mvptextcolor: preset.mvp_text,
+            globaltextcolor: preset.global_text,
+            font: preset.font,
+            share_code: preset.share_code
+        };
+    }
 
     function isAuthenticated(): boolean {
         return !!userid;
@@ -29,7 +48,9 @@
     }
 
     async function updateStore() {
-        const { data: fetchedData, error } = await supabase
+        if (!userid) return;
+
+        const { data: fetchedData } = await supabase
             .from('presets')
             .select('*')
             .eq("user_id", userid);
@@ -38,18 +59,18 @@
         if (fetchedData) {
             presets.update((currentPresets) => {
                 const updatedPresets: Record<string, App.ColorPreset> = {...currentPresets};
-                const fetchedPresetNames = new Set(fetchedData.map((preset: any) => preset.preset_name));
+                const fetchedPresetNames = new Set(fetchedData.map((preset) => preset.preset_name));
 
                 // Remove items with preset_id < 100 that are not in fetchedData
                 Object.keys(updatedPresets).forEach(presetName => {
                     const preset = updatedPresets[presetName];
-                    if (preset.preset_id > 100 && !fetchedPresetNames.has(presetName)) {
+                    if (preset.preset_id >= 100 && !fetchedPresetNames.has(presetName)) {
                         delete updatedPresets[presetName];
                     }
                 });
 
                 // Process each fetched preset
-                fetchedData.forEach((preset: any) => {
+                fetchedData.forEach((preset) => {
                     // If the preset already exists in the current presets, skip it
                     // if (updatedPresets[preset.preset_name]) {
                     //     return; // Skip this iteration
@@ -57,24 +78,7 @@
                     
 
                     // If preset doesn't exist, add it
-                    updatedPresets[preset.preset_name] = {
-                        preset_id: preset.preset_id,
-                        leftbgcolor: preset.left_background,
-                        leftbigtextcolor: preset.left_bigtext,
-                        leftsmalltextcolor: preset.left_smalltext,
-                        rightbgcolor: preset.right_background,
-                        rightbigtextcolor: preset.right_bigtext,
-                        rightsmalltextcolor: preset.right_smalltext,
-                        mvpagentcolor: preset.mvp_agent,
-                        mvpbannerbgcolor: preset.mvpbanner_background,
-                        mvpbannertextcolor: preset.mvpbanner_text,
-                        mvptextcolor: preset.mvp_text,
-                        globaltextcolor: preset.global_text,
-                        font: preset.font,
-                        share_code: preset.share_code
-                    };
-
-                    
+                    updatedPresets[preset.preset_name] = toColorPreset(preset);
                 });
                 return updatedPresets;
             });
@@ -89,7 +93,7 @@
         }
 
         try {
-            const { data, error } = await supabase
+            const { error } = await supabase
                 .from("presets")
                 .delete()
                 .eq('user_id', userid)
@@ -182,79 +186,50 @@
         //     share_code: Math.random().toString(36).slice(2,8).toUpperCase()
         // }
 
-        if (get(presets)[presetName]) {
-            console.log("DUMMY THIS EXISTS IN THE STORE")
+        if (get(presets)[finalObject.preset_name]) {
+            console.log("This preset already exists in the store!")
             presetView = 'main';
             isPopOpen = !isPopOpen;
+            return;
         }
-        else {
+
+        // Imported presets are always copied, even if the original has the same code
+        if (!preset) {
             const { data, error } = await supabase
                 .from('presets')
-                .select('*')
-                .or(`and(user_id.eq.${userid}, preset_name.ilike.${presetName}), share_code.eq.${finalObject.share_code}`)
-                // .eq("user_id", userid)
-                // .ilike("preset_name", presetName)
-    
+                .select('preset_id')
+                .eq('user_id', finalObject.user_id)
+                // Escape wildcards so this only matches the same name, ignoring case
+                .ilike('preset_name', finalObject.preset_name.replace(/[\\%_]/g, '\\$&'))
+                .limit(1);
+
             if (error) {
                 console.error('Supabase Query Error:', error)
+                return;
             }
-            
-            //This should also check if it exists in the store
-            if (data && data.length > 0) {
-                // If the preset came from importing, we still want to save it but just change ID. 
+            if (data.length > 0) {
                 console.log("This preset already exists in the database!")
-                if (preset) {
-                    try {
-                    const { data, error } = await supabase
-                        .from('presets')
-                        .insert([finalObject]);
-    
-                    if (error) {
-                        console.error(error);
-                    } else {
-                        console.log(finalObject);
-                        updateStore();
-                        presetView = 'main';
-                        currentPresetCode = finalObject.share_code;
-                        isPopOpen = !isPopOpen;
-                    }
-                    } catch (error) {
-                    console.error(error);
-                    }
-                }
-            } else {
-                // This is a claude suggestion for post requests using fetch. Will attempt it for consistency
-                // const { data, error } = await fetch('/api/your-endpoint', {
-                // method: 'POST',
-                // body: JSON.stringify(finalObject),
-                // headers: {
-                //     'Content-Type': 'application/json'
-                // }
-                // }).then(res => res.json());
-
-                // Add preset to DB and also store. Return confirmation by changing button color and text
-                try {
-                    const { data, error } = await supabase
-                        .from('presets')
-                        .insert([finalObject]);
-    
-                    if (error) {
-                        console.error(error);
-                    } else {
-                        console.log(finalObject);
-                        updateStore();
-                        presetView = 'main';
-                        currentPresetCode = finalObject.share_code;
-                        isPopOpen = !isPopOpen;
-                    }
-                    } catch (error) {
-                    console.error(error);
-                    }
+                return;
             }
-
         }
 
-        
+        // Add preset to DB and also store
+        const { data, error } = await supabase
+            .from('presets')
+            .insert(finalObject)
+            .select()
+            .single();
+
+        if (error) {
+            console.error(error);
+            return;
+        }
+
+        await updateStore();
+        // Select the saved copy, so that update and delete act on it and not on the original
+        applyPreset(toColorPreset(data), data.preset_name);
+        presetView = 'main';
+        isPopOpen = !isPopOpen;
     }
 
     async function updatePreset() {
@@ -271,8 +246,6 @@
             return
         }
         let finalObject = {
-            preset_id: $currentColor.preset_id,
-            user_id: userid,
             preset_name: presetName,
             last_updated: new Date().toISOString(),
             left_background: $currentColor.leftbgcolor,
@@ -291,11 +264,11 @@
         }
 
         try {
-            const { data, error } = await supabase
+            const { error } = await supabase
                 .from('presets')
-                .upsert([finalObject], {
-                    onConflict: 'preset_id'
-                });
+                .update(finalObject)
+                .eq('user_id', userid)
+                .eq('preset_id', $currentColor.preset_id);
 
 
             if (error) {
@@ -344,25 +317,10 @@
 
         if (data && data.length > 0) {
             const preset: App.DatabaseColorPresetResponse = data[0];
-            let newPreset = {
-                preset_id: preset.preset_id,
-                leftbgcolor: preset.left_background,
-                leftbigtextcolor: preset.left_bigtext,
-                leftsmalltextcolor: preset.left_smalltext,
-                rightbgcolor: preset.right_background,
-                rightbigtextcolor: preset.right_bigtext,
-                rightsmalltextcolor: preset.right_smalltext,
-                mvpbannerbgcolor: preset.mvpbanner_background,
-                mvpbannertextcolor: preset.mvpbanner_text,
-                mvpagentcolor: preset.mvp_agent,
-                mvptextcolor: preset.mvp_text,
-                globaltextcolor: preset.global_text,
-                font: "Arial",
-                share_code: preset.share_code
-            }
-            applyPreset(newPreset, preset.preset_name);
-            savePreset(preset);
-            presetView = 'main';
+            // Id 0 marks someone else's preset as not editable, until savePreset selects the saved copy
+            const preset_id = preset.user_id === userid ? preset.preset_id : 0;
+            applyPreset({ ...toColorPreset(preset), preset_id }, preset.preset_name);
+            await savePreset(preset);
         }
     }
     

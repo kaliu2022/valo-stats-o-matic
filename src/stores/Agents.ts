@@ -20,7 +20,7 @@ async function updateAgents() {
     const newdata: Record<string, App.ValorantAgent> = {};
 
     try {
-        const response = await fetch('https://valorant-api.com/v1/agents');
+        const response = await fetch('https://valorant-api.com/v1/agents', { signal: AbortSignal.timeout(8000) });
         const data = await response.json();
         data.data.forEach((item: App.ValorantAgent) => {
             newdata[item.displayName] = {

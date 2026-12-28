@@ -1,74 +1,29 @@
-name: Deploy to Production
+name: Checks
 
 on:
   push:
     branches:
       - main
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  checks:
     runs-on: ubuntu-latest
-    environment: Production Deployment
-    
+
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Add SSH host to known_hosts
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -t rsa ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts
-          chmod 700 ~/.ssh
-          chmod 644 ~/.ssh/known_hosts
-      - name: Install SSH key
-        uses: shimataro/ssh-key-action@v2
+      - uses: actions/setup-node@v4
         with:
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          known_hosts: ~/.ssh/known_hosts
+          node-version: 24
+          cache: npm
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
-        with:
-          bun-version: latest
-
-      - name: Pull Latest Changes
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-        run: |
-          ssh $DEPLOY_USER@$DEPLOY_HOST "\
-          cd $DEPLOY_PATH && \
-          git pull origin main"
-      - name: Build Application
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-        run: |
-          ssh $DEPLOY_USER@$DEPLOY_HOST "\
-          cd $DEPLOY_PATH && \
-          export BUN_INSTALL=\"\$HOME/.bun\" && \
-          export PATH=\"\$BUN_INSTALL/bin:\$PATH\" && \
-          bun install && \
-          bun run build"
-
-      - name: Start Application
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-        run: |
-          ssh $DEPLOY_USER@$DEPLOY_HOST "
-            cd $DEPLOY_PATH &&
-            ./start_app.sh" 2>&1
-
-      - name: Check app.log
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-        run: |
-          ssh $DEPLOY_USER@$DEPLOY_HOST "
-          cd $DEPLOY_PATH &&
-          cat app.log"
+      - run: npm ci
+      - run: cp .env.example .env
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

@@ -1,14 +1,14 @@
 <script lang="ts">
 
     import Stats from "../components/Stats.svelte";
-    import FontPopup from "../components/FontPopup.svelte";
     import LoadingPopup from "../components/LoadingPopup.svelte";
     import PresetPopup from "../components/PresetPopup.svelte";
     import ErrorComp from "../components/ErrorComp.svelte";
 
-    import { presets, currentColor } from "../stores/Presets";
+    import LogoUpload from "../components/LogoUpload.svelte";
+    import { currentColor } from "../stores/Presets";
+    import { logos } from "../stores/Logos";
     import ColorPicker, { ChromeVariant } from 'svelte-awesome-color-picker';
-    import { error } from "@sveltejs/kit";
     import { onMount } from "svelte";
     
     
@@ -29,6 +29,7 @@
     let popupMessage = "";
     let errorMessage = '';
     let region = 'na';
+    let isSample = false;
 
     let colors: App.ColorPreset = {
         preset_id: $currentColor.preset_id ?? 0,
@@ -64,6 +65,8 @@
         colors.mvpagentcolor = $currentColor.mvpagentcolor
         colors.mvptextcolor = $currentColor.mvptextcolor
         colors.globaltextcolor = $currentColor.globaltextcolor
+        colors.font = $currentColor.font
+        colors.share_code = $currentColor.share_code
 
     }
     
@@ -71,9 +74,9 @@
 
 
 
-    async function searchPlayers(origin?: string) {
+    async function searchPlayers() {
         let terms = searchTerm.split("#");
-        if (terms.length !== 2) {
+        if (terms.length !== 2 || !terms[0].trim() || !terms[1].trim()) {
             triggerError("Player tag must be in 'Name#Tag' format (e.g., 'Player#1234').");
             return;
         }
@@ -83,31 +86,22 @@
         popupMessage = `"Loading player data for ${searchTerm}"`
 
         try{
-            const response = await fetch(`/api/match?region=${region}&name=${terms[0]}&tag=${terms[1]}`);
-            if (response.status === 404) {
-                if (origin === 'reload') {
-                    throw new Error("Reload failed, user not found!");
-                }
-                throw new Error("User not found!");
-            }
-            else if (response.status !== 200) {
-                if (origin === 'reload') {
-                    throw new Error("Reload failed, please refresh the page!");
-                }
-                throw new Error('Invalid response from server');
+            const response = await fetch(`/api/match?${new URLSearchParams({ region, name: terms[0].trim(), tag: terms[1].trim() })}`);
+            if (!response.ok) {
+                const body = await response.json().catch(() => null);
+                throw new Error(body?.error ?? 'Failed to load matches, please try again later.');
             }
             else {
                 selection = await response.json();
                 value = 0;
                 player = terms[0];
+                isSample = false;
                 selection[value].red_team.team_name = rtname;
                 selection[value].blue_team.team_name = btname;
-                console.log(selection);
-
             }
-        } catch (err: any) {
-            console.log(err);
-            triggerError(err.message);
+        } catch (err) {
+            console.error(err);
+            triggerError(err instanceof Error ? err.message : String(err));
         } finally {
             showPopup = false;
         }
@@ -121,14 +115,13 @@
 
         const stat = await outputMatch(currentmatch, colors)
         //If provider is discord, lets use their discord username instead of the id
-        let username = ''
+        let username = user?.id ?? ''
         if (user?.app_metadata.provider === 'discord') {
             username = user?.user_metadata.full_name
         }
-        //If provider is riot, we should still try to use their name, but I currently don't know what the name is.
         if (stat.status === 200) {
             //goto(`${username}/output`)
-            window.open(`${username}/output`, '_blank');
+            window.open(`/${encodeURIComponent(username)}/output`, '_blank');
         }        
     }
 
@@ -139,7 +132,7 @@
         }
 
         const finalobject = {
-            current_match: currentmatch,
+            current_match: { ...currentmatch, logos: $logos },
             current_preset: colors
         }
 
@@ -156,7 +149,7 @@
                 .from('users')
                 .update(finalobject)
                 .eq('user_id', user.id)
-                .select();
+                .select('user_id');
 
         if (error) {
             triggerError(`Supabase Error: ${error.message}`);
@@ -209,11 +202,13 @@
         }
     }
 
+    let errorTimer: ReturnType<typeof setTimeout> | undefined;
+
     function triggerError(message: string) {
-        showError = false;
+        clearTimeout(errorTimer);
         errorMessage = message;
         showError = true;
-        setTimeout(() => {
+        errorTimer = setTimeout(() => {
             showError = false;
         }, 5000);
     }
@@ -256,6 +251,8 @@
             p.team = blue_team_copy.team_id;
         }
 
+        logos.update((current) => ({ ...current, left: current.right, right: current.left }));
+
         // Trigger reactivity for the `selection` array to ensure re-render
         selection = [...selection];
         
@@ -267,6 +264,7 @@
         stats = result.stats as App.LocalMatch[];
         player = result.player.split('#')[0];
         searchTerm = result.player;
+        isSample = result.isSample;
         selection = stats;
         if (selection.length > 0) {
             selection[value].red_team.team_name = rtname;
@@ -284,7 +282,7 @@
     <div class="flex justify-center items-center h-screen bg-slate-500">
         <p class="text-white text-2xl">Loading match data...</p>
     </div>
-{:then result}
+{:then}
     {#if initialized}
         
         {#if showError}
@@ -304,8 +302,7 @@
                 disabled:opacity-50 disabled:pointer-events-none" 
                 value={value}
                 onchange={(event) => {
-                    console.log(selection);
-                    value = (event.target as any).selectedIndex;
+                    value = event.currentTarget.selectedIndex;
                     selection[value].red_team.team_name = rtname;
                     selection[value].blue_team.team_name = btname;
                     }
@@ -325,7 +322,7 @@
                 <select 
                 id="region" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5"
                 onchange={(event) => {
-                    region = (event.target as any).value;
+                    region = event.currentTarget.value;
                 }}
                 >
                     <option value="na">NA</option>
@@ -340,7 +337,7 @@
                 <div class="text-white text-lg">
                     Current Player: {player}
                 </div>
-                <button type="submit" onclick={() => searchPlayers("reload")} class="text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-6 py-3 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800">Reload Matches</button>
+                <button type="submit" onclick={() => searchPlayers()} class="text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-6 py-3 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800">Reload Matches</button>
             </div>
 
 
@@ -357,7 +354,7 @@
                         </svg>
                     </div>
                     <input type="search"  bind:value={searchTerm} id="default-search" class="block w-full p-4 ps-10 text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="Search Players..." required />
-                    <button onclick={() => searchPlayers("search")} type="submit" class="text-white absolute end-2.5 bottom-2.5 bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-4 py-2 dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">Search</button>
+                    <button onclick={() => searchPlayers()} type="submit" class="text-white absolute end-2.5 bottom-2.5 bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-4 py-2 dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">Search</button>
                 </div>
             </form>
 
@@ -399,6 +396,10 @@
                 
         </div>
 
+        {#if isSample}
+            <p class="bg-slate-500 px-4 pt-2 text-white">Showing sample data because live matches could not be loaded.</p>
+        {/if}
+
         <!-- <div class="w-[1280px] h-[720px]"> -->
         <!-- Main Bottom Div -->
         <div class="flex flex-row py-5 bg-slate-500">
@@ -411,6 +412,19 @@
                         selection[value].blue_team.team_name = btname.substring(0,5);
                     }} id="blue_team" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="John" required />
                 </div>
+
+                <LogoUpload
+                    label="Left Team Logo"
+                    logo={$logos.left}
+                    onchange={(logo) => logos.update((current) => ({ ...current, left: logo }))}
+                    onerror={triggerError}
+                />
+                <LogoUpload
+                    label="Event Logo"
+                    logo={$logos.event}
+                    onchange={(logo) => logos.update((current) => ({ ...current, event: logo }))}
+                    onerror={triggerError}
+                />
 
                 <!-- We can make this custom, refer to doc for creating custom components. -->
                 <ColorPicker
@@ -545,11 +559,14 @@
             </div>
             
             <!-- Stats -->
-                <div class="flex flex-col">
+                <div class="min-w-0 flex-1 px-5">
+                    {#if selection[value]}
                         <Stats 
                             playerData={selection[value]}
                             colors = {colors}
+                            logos = {$logos}
                         />
+                    {/if}
                 </div>
 
             <!-- Other Dropdowns -->
@@ -564,6 +581,19 @@
                 </div>
 
 
+
+                <LogoUpload
+                    label="Right Team Logo"
+                    logo={$logos.right}
+                    onchange={(logo) => logos.update((current) => ({ ...current, right: logo }))}
+                    onerror={triggerError}
+                />
+                <LogoUpload
+                    label="Sponsor Logo"
+                    logo={$logos.sponsor}
+                    onchange={(logo) => logos.update((current) => ({ ...current, sponsor: logo }))}
+                    onerror={triggerError}
+                />
 
                 <!-- Right colors -->
                 <div class="flex flex-col">

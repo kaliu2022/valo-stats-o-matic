@@ -1,87 +1,84 @@
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import { processMatches } from '../../../utils/match';
+import type { RequestHandler } from './$types';
 
+const API_BASE = 'https://api.henrikdev.xyz/valorant/v4';
+const REGIONS = ['na', 'eu', 'ap', 'kr', 'latam', 'br'];
 
+class MatchError extends Error {
+    status: number;
 
-
-export async function GET({ url }) {
-    const region = url.searchParams.get('region');
-    const name = url.searchParams.get('name');
-    const tag = url.searchParams.get('tag');
-    const puuid = url.searchParams.get('puuid')
-
-    // The custom parameter is causing issues, we may do no custom parameter. 
-    // ?mode=custom
-    // Need a fallback url for when custom doesnt work. Just use normal.
-    let apiUrl: string = ''
-    if (puuid) {
-        apiUrl = `https://api.henrikdev.xyz/valorant/v4/by-puuid/matches/${region}/pc/${puuid}?mode=custom`;
-
-    }
-    else if (name && tag) {
-        apiUrl = `https://api.henrikdev.xyz/valorant/v4/matches/${region}/pc/${name}/${tag}?mode=custom`;
-
-    }
-    else {
-        throw new Error(`Unable to parse API ${404}`);
-    }
-    
-
-    try {
-        
-        const response = await fetch(apiUrl, {
-            headers: {
-                'Authorization': env.VALORANT_API_KEY,
-            },
-        });
-
-        if (!response.ok) throw new Error(`API request failed with status ${response.status}`);
-    
-        
-
-        const data: App.APIResponse = await response.json();
-
-        
-        if (data.data.length === 0) throw new Error('Unable to find custom match, please try again later!')
-        
-        const matchDataArray: App.ValorantMatch[] = await Promise.all(
-            (data.data as App.ValorantMatch[]).map(async (match) => {
-                const id = match.metadata.match_id;
-                const url = `https://api.henrikdev.xyz/valorant/v4/match/${region}/${id}`;
-
-                const response = await fetch(url, {
-                    headers: {
-                        'Authorization': env.VALORANT_API_KEY,
-                    },
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch match ${id}: ${response.status}`);
-                }
-
-                const rawmatchData: App.APIResponse = await response.json();
-                
-                // Return the specific match data to the new array
-                return rawmatchData.data as unknown as App.ValorantMatch; 
-            })
-        );
-
-        //console.log('Fetched match data array:', matchDataArray);
-
-        const selection: App.LocalMatch[] = processMatches({status: 200, data: matchDataArray});
-        //const selection: App.LocalMatch[] = processMatches(data);
-        if (selection.length === 0) throw new Error('No matches found for the specified player.');
-        return json(selection);
-        //Need an error for when data is empty or player can't be found.
-    } catch (error: unknown) {
-        console.error('Error fetching match data:', error);
-        if ( error instanceof Error && error.message.includes('404')) {
-            return json({ error: 'Match not found' }, { status: 404 });
-        }
-        return json({ error: 'Failed to fetch match data' }, { status: 500 });
+    constructor(status: number, message: string) {
+        super(message);
+        this.status = status;
     }
 }
 
+async function fetchApi<T>(path: string, apiKey: string): Promise<T> {
+    const response = await fetch(`${API_BASE}${path}`, {
+        headers: { Authorization: apiKey },
+        signal: AbortSignal.timeout(15000)
+    });
 
+    if (response.ok) return (await response.json()).data;
 
+    switch (response.status) {
+        case 404:
+            throw new MatchError(404, 'User not found!');
+        case 429:
+            throw new MatchError(429, 'Too many requests, please wait a minute and try again.');
+        case 401:
+        case 403:
+            throw new MatchError(503, 'The match API rejected the VALORANT_API_KEY.');
+        default:
+            throw new MatchError(502, `The match API is unavailable (status ${response.status}).`);
+    }
+}
+
+export const GET: RequestHandler = async ({ url }) => {
+    const region = url.searchParams.get('region') ?? '';
+    const name = url.searchParams.get('name');
+    const tag = url.searchParams.get('tag');
+    const puuid = url.searchParams.get('puuid');
+
+    if (!REGIONS.includes(region)) {
+        return json({ error: `Region must be one of: ${REGIONS.join(', ')}` }, { status: 400 });
+    }
+
+    let playerPath: string;
+    if (puuid) {
+        playerPath = `/by-puuid/matches/${region}/pc/${encodeURIComponent(puuid)}`;
+    } else if (name && tag) {
+        playerPath = `/matches/${region}/pc/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`;
+    } else {
+        return json({ error: 'A puuid, or a name and tag, is required.' }, { status: 400 });
+    }
+
+    try {
+        const apiKey = env.VALORANT_API_KEY;
+        if (!apiKey) throw new MatchError(503, 'VALORANT_API_KEY is not set, so matches cannot be loaded.');
+
+        const matches = await fetchApi<App.ValorantMatch[]>(`${playerPath}?mode=custom`, apiKey);
+
+        // The match list can be missing player names, so each match is fetched individually.
+        const fullMatches = await Promise.all(
+            matches.map((match) =>
+                fetchApi<App.ValorantMatch>(`/match/${region}/${match.metadata.match_id}`, apiKey)
+            )
+        );
+
+        const selection = processMatches({ status: 200, data: fullMatches });
+        if (selection.length === 0) {
+            throw new MatchError(404, 'No recent custom matches found for this player.');
+        }
+        return json(selection);
+    } catch (error) {
+        if (error instanceof MatchError) {
+            console.warn('Match lookup failed:', error.message);
+            return json({ error: error.message }, { status: error.status });
+        }
+        console.error('Error fetching match data:', error);
+        return json({ error: 'Failed to fetch match data, please try again later.' }, { status: 502 });
+    }
+};

@@ -233,7 +233,16 @@ declare global {
 			red_team: LocalTeam;
 			blue_team: LocalTeam;
 			region: string;
+			// Only on matches that were sent to the output page
+			logos?: Logos;
+		}
 
+		// Images as data URLs
+		interface Logos {
+			left?: string;
+			right?: string;
+			event?: string;
+			sponsor?: string;
 		}
 
 		interface LocalTeam{

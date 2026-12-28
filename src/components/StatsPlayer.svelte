@@ -1,77 +1,78 @@
-<script lang='ts'> 
-    export let orientation;
-    export let playerData: App.LocalPlayer;
-    export let colorData;
-    export let agentData: Record<string, App.ValorantAgent>;
-    export let height: number = 0;
+<script lang="ts">
+    export let player: App.LocalPlayer;
+    export let side: 'left' | 'right';
+    // Undefined if the agent list failed to load or does not have this agent yet
+    export let icon: string | undefined;
+
+    // Long names get smaller before they are cut off
+    $: scale = Math.max(0.75, Math.min(1, 11 / player.name.length));
 </script>
 
-<!-- <style>
-    :root {
-      --aspect-ratio: calc(114px / 490px); /* Adjust this value based on your original aspect ratio */
-    }
-</style> -->
-
-<div bind:clientHeight={height} class="flex w-full h-1/4" style="background-color: {colorData.bg};">
-    {#if orientation == "left"}
-        <!-- This should be the agent background -->
-        <div class="flex relative bg-black w-[25%] h-full justify-center items-center overflow-hidden">
-            <img class="object-cover h-full w-full" src={agentData[playerData.agent].displayIcon} alt={playerData.agent}>
-            <div class="absolute inset-0">
-                <div class="absolute bottom-0 right-0 z-10 w-[25%] h-[22%]" style="background-color: {colorData.bg}">
-                    <div 
-                        class="w-full h-full"
-                        style="mask-image: url({agentData[playerData.agent].roleIcon}); 
-                               -webkit-mask-image: url({agentData[playerData.agent].roleIcon});
-                               mask-size: 100% 100%;
-                               -webkit-mask-size: 100% 100%;
-                               background-color: {colorData.text};"
-                    ></div>
-                </div>
-            </div>
-        </div>
-        <div class="w-full grid grid-cols-2">
-            <div class="pl-5 flex flex-col justify-end">
-                <div class="text-l" style="color: {colorData.smalltext}"> {playerData.agent.toUpperCase()} </div>
-                <div class="text-2xl" style="color: {colorData.text}"> {playerData.name.toUpperCase()} </div>
-            </div>
-
-            <div class="pr-5 align-text-bottom content-center grid gap-y-5"> 
-                <div class="text-right text-4xl" style="color: {colorData.text}">{playerData.kills}/{playerData.deaths}</div>
-                <div class="text-right text-4xl" style="color: {colorData.text}">{playerData.acs}</div>
-            </div>
-        </div>
-    {/if}
-    {#if orientation == "right"}
-    <!-- This should be the agent background -->
-    <div class="w-full grid grid-cols-2"> 
-        <div class="pl-5 align-text-bottom content-center grid"> 
-            <div class="text-left text-4xl mb-5" style="color: {colorData.text}">{playerData.kills}/{playerData.deaths}</div>
-            <div class="text-left text-4xl" style="color: {colorData.text}">{playerData.acs}</div>
-        </div>
-
-        <div class="pr-5 flex flex-col justify-end">
-            <div class="text-right text-l" style="color: {colorData.smalltext}"> {playerData.agent.toUpperCase()} </div>
-            <div class="text-right text-2xl" style="color: {colorData.text}"> {playerData.name.toUpperCase()} </div>
-        </div>
-
-
+<div class="player {side}">
+    <div class="icon">
+        {#if icon}<img src={icon} alt="">{/if}
     </div>
-    <div class="flex relative bg-black w-[25%] h-full justify-center items-center overflow-hidden">
-        <img class="object-cover h-full min-w-full transform -scale-x-100" src={agentData[playerData.agent].displayIcon} alt={playerData.agent}>
-        <div class="absolute inset-0">
-            <div class="absolute bottom-0 left-0 z-10 w-[25%] h-[22%]" style="background-color: {colorData.bg}">
-                <div 
-                    class="w-full h-full"
-                    style="mask-image: url({agentData[playerData.agent].roleIcon}); 
-                           -webkit-mask-image: url({agentData[playerData.agent].roleIcon});
-                           mask-size: 100% 100%;
-                           -webkit-mask-size: 100% 100%;
-                           background-color: {colorData.text};"
-                ></div>
-            </div>
-        </div>
+    <div class="names">
+        <div class="agent">{player.agent}</div>
+        <div class="name" style:--scale={scale}>{player.name}</div>
     </div>
-    {/if}
+    <div class="stats num">
+        <div>{player.kills}/{player.deaths}</div>
+        <div>{player.acs}</div>
+    </div>
 </div>
 
+<style>
+    /* --u and --banner-bg come from Stats.svelte */
+    .player {
+        display: flex;
+        align-items: center;
+        min-height: 0;
+    }
+
+    .player + :global(.player) { box-shadow: inset 0 calc(1.5 * var(--u)) var(--banner-bg); }
+
+    .right { flex-direction: row-reverse; }
+
+    .icon {
+        flex: none;
+        width: calc(82 * var(--u));
+        height: 100%;
+        background: rgb(255 255 255 / 0.08);
+    }
+
+    .icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .names {
+        flex: 1;
+        min-width: 0;
+        padding: 0 calc(7 * var(--u));
+    }
+
+    .right .names { text-align: right; }
+
+    .agent { font-size: calc(13 * var(--u)); }
+
+    .name {
+        overflow: hidden;
+        margin-top: calc(4 * var(--u));
+        font-size: calc(15 * var(--scale) * var(--u));
+        line-height: 1.2;
+        text-overflow: ellipsis;
+    }
+
+    .stats {
+        display: grid;
+        grid-auto-rows: calc(31 * var(--u));
+        align-items: center;
+        padding: 0 calc(14 * var(--u));
+        font-size: calc(22 * var(--u));
+        text-align: right;
+    }
+
+    .right .stats { text-align: left; }
+</style>

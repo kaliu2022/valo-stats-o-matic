@@ -1,11 +1,9 @@
 <script lang="ts">
 	import '../app.css';
-	import { goto, invalidate } from '$app/navigation'
+	import { invalidate } from '$app/navigation'
 	import { page } from '$app/stores';
-    import { on } from 'svelte/events';
 	const { data: propsData, children } = $props();
-    const { supabase, session, user } = propsData;
-	let optionMenu = $state(false);
+    const { supabase, session, user } = $derived(propsData);
 
 	
 	$effect(() => {
@@ -29,18 +27,6 @@
 		return () => data.subscription.unsubscribe();
 	});
 
-	async function signInWithDiscord() {
-        const { data, error } = await supabase.auth.signInWithOAuth({
-            provider: 'discord',
-        })
-    }
-
-	function signInWithRiot() {
-		// Redirect to your Riot OAuth server route
-		goto('/auth/login/riot');
-	}
-
-
 	async function signOut() {
 		const { error } = await supabase.auth.signOut();
 		if (error) console.error('Sign out error', error.message);
@@ -53,27 +39,6 @@
 <div class="min-h-screen flex flex-col">
 	{#if !$page.data.hideHeader}
   		<header class="bg-gray-500 flex items-center justify-between p-1 shadow-md">
-			<!-- Logo (Home Link) -->
-			<a href="/" class="flex items-center space-x-2 hover:bg-gray-200 p-2 rounded-md transition" aria-label="Home">
-			<svg 
-				xmlns="http://www.w3.org/2000/svg" 
-				width="40" 
-				height="40" 
-				viewBox="0 0 24 24" 
-				fill="none" 
-				stroke="currentColor" 
-				stroke-width="2" 
-				stroke-linecap="round" 
-				stroke-linejoin="round" 
-				class="text-gray-700"
-				
-			>
-				<path d="M12 8L10 12H7v4h3l2 4h1z"/>
-				<path d="M15.54 11.5c.48.79.76 1.73.76 2.73 0 1.04-.29 2-.78 2.83"/>
-				<path d="M17.5 8c1 1.5 1.5 3.5 1.5 5s-.5 3.5-1.5 5"/>
-			</svg>
-			</a>
-		
 			<!-- Stats Link -->
 			<a 
 			href="/" 
@@ -105,38 +70,13 @@
 					</div>
 					</div>
 				{:else}
-					<div class = "flex flex-row gap-x-3">
-						{#if optionMenu}
-							<div class="bg-[#f12b15] opacity-0 text-white hover:bg-[#a41d0e] rounded-md px-4">
-								<button 
-									class="w-full text-left p-2 rounded-md transition"
-									onclick={signInWithRiot}>
-								Riot
-								</button>
-							</div>
-							
-							<div class=" bg-[#7289DA] text-white hover:bg-[#5768a6] rounded-md px-4">
-								<button 
-									class="w-full text-left p-2 rounded-md transition"
-									onclick={signInWithDiscord}>
-								Discord
-								</button>
-							</div>
-
-						{/if}
-						<button
-							type="submit" 
-							class="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition"
-							onclick={() => {
-								optionMenu = !optionMenu;
-								console.log('Login button clicked, optionMenu:', optionMenu);
-								}
-							}
-							>
-							Login
-						</button>
-
-					</div>
+					<a
+						href="/auth/login/discord"
+						data-sveltekit-reload
+						class="inline-block bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition"
+					>
+						Login with Discord
+					</a>
 				{/if}
 			</div>
 			{/if}
@@ -147,9 +87,14 @@
 		{@render children()}
 	</main>
 	{#if !$page.data.hideHeader}
-	<footer class="flex flex-row bg-gray-800 text-white text-center p-4">
-		<a href="/tos" class="ml-auto hover:text-gray-400">Terms of Service</a>
-		<a href="/privacy" class="ml-4 hover:text-gray-400">Privacy Policy</a>
+	<footer class="flex flex-row items-center gap-4 bg-gray-800 text-white p-4">
+		<!-- Notice required by https://www.riotgames.com/en/legal -->
+		<p class="text-sm">
+			Valorant Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games.
+			Riot Games does not endorse or sponsor this project.
+		</p>
+		<a href="/tos" class="ml-auto shrink-0 hover:text-gray-400">Terms of Service</a>
+		<a href="/privacy" class="shrink-0 hover:text-gray-400">Privacy Policy</a>
 	</footer>
 	{/if}
 </div>

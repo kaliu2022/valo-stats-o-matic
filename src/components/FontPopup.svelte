@@ -47,7 +47,7 @@
     }
     
     // Update filtered fonts when search query changes
-    $: searchQuery, updateFilteredFonts();
+    $: if (searchQuery !== undefined) updateFilteredFonts();
     
     onMount(() => {
         fetchGoogleFonts();

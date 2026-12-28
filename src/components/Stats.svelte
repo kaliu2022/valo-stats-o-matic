@@ -2,372 +2,430 @@
     import StatsPlayer from "./StatsPlayer.svelte";
     import agents from "../stores/Agents";
     import maps from "../stores/Maps";
-    import { globalFont } from "../stores/Fonts";
-    import { onMount } from "svelte";
+
     export let playerData: App.LocalMatch;
     export let colors: App.ColorPreset;
-    let blue_team = playerData.blue_team;
-    let red_team = playerData.red_team;
+    export let logos: App.Logos = {};
 
-    //New colors that will come in soon
-    let leftbgcolor: string = colors.leftbgcolor
-    let leftbigtextcolor: string = colors.leftbigtextcolor
-    let leftsmalltextcolor: string = colors.leftsmalltextcolor
-    let rightbgcolor: string = colors.rightbgcolor
-    let rightbigtextcolor: string = colors.rightbigtextcolor
-    let rightsmalltextcolor: string = colors.rightsmalltextcolor
+    const ROWS = 4;
 
-    let mvpbannerbgcolor: string = colors.mvpbannerbgcolor
-    let mvpbannertextcolor: string = colors.mvpbannerbgcolor
-    let mvpagentcolor: string = colors.mvpagentcolor
-    let mvptextcolor: string = colors.mvptextcolor
-    let globaltextcolor: string = colors.globaltextcolor
+    // Undefined if the map or agent list failed to load, or does not have this one yet
+    $: map = $maps[playerData.mapName] as App.ValorantMap | undefined;
+    $: portraits = Object.fromEntries(
+        Object.entries($agents).map(([name, agent]) => [name, agent.fullPortrait])
+    ) as Record<string, string | undefined>;
 
-    let blue_canvas: HTMLCanvasElement | null = null;
-    let red_canvas: HTMLCanvasElement | null = null;
-    let top_div: HTMLDivElement | null = null;
-    let blue_div: HTMLDivElement | null = null;
-    let red_div: HTMLDivElement | null = null;
-
-    let div_height = 0;
-    let stats_height = 0;
-
-    let mapData: {
-        agentData: Record<string, App.ValorantAgent>;
-        mapData: Record<string, App.ValorantMap>;
-    };
-    
-    $: mapData = {
-        agentData: $agents,
-        mapData: $maps
-    };
-
-    
-
-    async function cropImage(imageUrl: string, cropWidth: number, cropHeight: number, flip: boolean = false): Promise<HTMLCanvasElement | null> {
-        const image = new Image();
-        let canvas: HTMLCanvasElement = document.createElement('canvas');
-        image.crossOrigin = "anonymous"; // Enable CORS handling
-
-        return new Promise((resolve, reject) => {
-            image.onload = () => {
-                if (!canvas) {
-                    console.error("Canvas element not found");
-                    reject(null);
-                    return;
-                }
-
-                const context = canvas.getContext('2d');
-                if (!context) {
-                    console.error("Canvas context could not be initialized");
-                    reject(null);
-                    return;
-                }
-
-                // Set the canvas dimensions
-                canvas.width = cropWidth + 400;
-                canvas.height = cropHeight;
-
-                image.width = cropWidth;
-                image.height = cropHeight;
-
-                cropWidth = cropWidth
-                cropHeight = cropHeight
-
-                // Apply horizontal flip if needed
-                if (flip) {
-                    context.translate(canvas.width, 0);
-                    context.scale(-1, 1);
-                    context.drawImage(image, 400, 200, cropWidth + 840, cropHeight + 300, cropWidth / 4, 0, cropWidth + 300, cropHeight);
-                } else {
-                    context.drawImage(image, 400, 200, cropWidth + 840, cropHeight + 300, cropWidth / 4, 0, cropWidth + 300, cropHeight);
-                }
-
-                // Draw the cropped portion of the image onto the canvas
-                //context.drawImage(image, 0, cropHeight, image.width, canvas.height, 0, 0, image.width, canvas.height);
-                resolve(canvas);
-            };
-
-            image.onerror = () => {
-                console.error("Failed to load image");
-                reject(null);
-            };
-
-            // Load the image
-            image.src = imageUrl;
-        });
-    }
-
-    async function updateCanvas(canvasElement: HTMLCanvasElement | null, imageUrl: string, cropWidth: number, cropHeight: number, flip: boolean = false) {
-        const croppedCanvas = await cropImage(imageUrl, cropWidth, cropHeight, flip);
-        if (canvasElement && croppedCanvas) {
-            const context = canvasElement.getContext('2d');
-            if (context) {
-                canvasElement.width = croppedCanvas.width;
-                canvasElement.height = croppedCanvas.height;
-                context.drawImage(croppedCanvas, 0, 0);
-            }
+    $: sides = [
+        {
+            side: 'left' as const,
+            team: playerData.blue_team,
+            logo: logos.left,
+            bg: colors.leftbgcolor,
+            text: colors.leftbigtextcolor,
+            accent: colors.leftsmalltextcolor
+        },
+        {
+            side: 'right' as const,
+            team: playerData.red_team,
+            logo: logos.right,
+            bg: colors.rightbgcolor,
+            text: colors.rightbigtextcolor,
+            accent: colors.rightsmalltextcolor
         }
-    }
-
-    $: {
-        leftbgcolor = colors.leftbgcolor
-        leftbigtextcolor = colors.leftbigtextcolor
-        leftsmalltextcolor = colors.leftsmalltextcolor
-
-        rightbgcolor = colors.rightbgcolor
-        rightbigtextcolor = colors.rightbigtextcolor
-        rightsmalltextcolor = colors.rightsmalltextcolor
-
-        mvpbannerbgcolor = colors.mvpbannerbgcolor
-        mvpbannertextcolor = colors.mvpbannertextcolor
-        mvpagentcolor = colors.mvpagentcolor
-        mvptextcolor = colors.mvptextcolor
-        globaltextcolor = colors.globaltextcolor
-        
-        blue_team = playerData.blue_team;
-        red_team = playerData.red_team;
-
-
-        if (Object.keys(mapData.agentData).length > 0) {
-            if (blue_canvas && blue_div) {
-                const blueDivRect = blue_div.getBoundingClientRect();
-                updateCanvas(blue_canvas, mapData.agentData[blue_team.players[0].agent].fullPortrait, blueDivRect.width, blueDivRect.height);
-                div_height = blueDivRect.height;
-            }
-            if (red_canvas && red_div) {
-                const redDivRect = red_div.getBoundingClientRect();
-                updateCanvas(red_canvas, mapData.agentData[red_team.players[0].agent].fullPortrait, redDivRect.width, redDivRect.height, true); // Flip the red canvas
-            }
-        }
-        //console.log(statsHeight);
-    }
-    
-    
-
-
-
-    onMount(async () => {
-        if (blue_div) {
-            const blueDivRect = blue_div.getBoundingClientRect();
-            await updateCanvas(blue_canvas, mapData.agentData[blue_team.players[0].agent].fullPortrait, blueDivRect.width, blueDivRect.height);
-            div_height = blueDivRect.height;
-        }
-        if (red_div) {
-            const redDivRect = red_div.getBoundingClientRect();
-            await updateCanvas(red_canvas, mapData.agentData[red_team.players[0].agent].fullPortrait, redDivRect.width, redDivRect.height, true); // Flip the red canvas
-        }
-
-    });
-    
-
+    ];
 </script>
 
-
-<!-- Have to find way to dynamically change width and height based on current screensize. All items need to stay at same proportions and take margin into account -->
-<main>
-    <!-- Overall Container -->
-    <div class="flex flex-row w-full h-full">
-        <!-- Left Side -->
-        <div class="w-[42.7%] p-5 flex flex-col flex-grow">
-            <!-- Top Bar -->
-            <div class='h-[16%] grid grid-cols-3' style="background-color: {leftbgcolor};">
-                <div class="ml-8 my-5 items-center"> 
-                    <!-- Need to make sure input here does not go past 5 characters -->
-                    <div class='text-7xl' style="color: {leftbigtextcolor}">{blue_team.team_name.toUpperCase()} </div>
-                    <div class='text-4xl' style="color: {leftsmalltextcolor}">{blue_team.won} </div> 
-                </div> 
-                <div class="flex justify-center items-center opacity-20">
-                    <img src="https://i.postimg.cc/rFcBLJsY/1280px-HD-transparent-picture.png" alt="ur mom">
+<!--
+    Sizes are in units of the original 1253 x 711 design (--u), which scale with the width of the
+    frame. The parent only has to decide how wide the scoreboard is.
+-->
+<div class="frame">
+    <div
+        class="scoreboard"
+        style:--banner-bg={colors.mvpbannerbgcolor}
+        style:--banner-text={colors.mvpbannertextcolor}
+        style:--mvp-agent={colors.mvpagentcolor}
+        style:--mvp-name={colors.mvptextcolor}
+        style:--general={colors.globaltextcolor}
+        style:--left-accent={colors.leftsmalltextcolor}
+        style:--right-accent={colors.rightsmalltextcolor}
+    >
+        {#each sides as { side, team, logo, bg, text, accent } (side)}
+            {@const mvp = team.players[0]}
+            <div class="side {side}" style:--bg={bg} style:--text={text} style:--accent={accent}>
+                <!-- The map, dimmed, behind the header and MVP -->
+                <div class="art">
+                    {#if map}<img src={map.splash} alt="">{/if}
                 </div>
-                <div class={'text-9xl text-right m-3'} style="color: {leftbigtextcolor}"> {blue_team.rounds_won} </div>
-            </div>
-            <!-- MVP Section -->
-            <div class="h-[30%] my-5 grid grid-cols-3 bg-black bg-opacity-45 relative" bind:this={blue_div}>
-                <!-- Text Divs -->
-                <div class="flex flex-col flex-auto z-10">
-                    <div class='my-8 w-11/12 text-6xl text-center' style="background-color: {mvpbannerbgcolor}; color: {mvpbannertextcolor}">MVP</div>
-                    <div class="flex-auto"></div>
-                    
-                    <!-- Container for aligned text -->
-                    <div class="w-full mb-5 pl-8 flex flex-col items-start">
-                        <!-- Agent name -->
-                        <div class="text-3xl" style="color: {mvpagentcolor}">
-                            {blue_team.players[0].agent.toUpperCase()}
-                        </div>
-                        
-                        <!-- Player name -->
-                        <div 
-                            class="text-4xl whitespace-nowrap"
-                            style="
-                                color: {mvptextcolor};
-                                transform: {blue_team.players[0].name.length > 15 ? 'scale(0.8)' : 'scale(1)'};
-                                transform-origin: left;
-                            "
-                        >
-                            {blue_team.players[0].name.toUpperCase()}
-                        </div>
+
+                <div class="header">
+                    {#if logo}<img class="team-logo" src={logo} alt="">{/if}
+                    <div class="team">
+                        <div class="team-name">{team.team_name.substring(0, 5)}</div>
+                        <div class="result">{team.won}</div>
+                    </div>
+                    <div class="score num">{team.rounds_won}</div>
+                </div>
+
+                <div class="mvp">
+                    {#if portraits[mvp.agent]}
+                        <img class="portrait" src={portraits[mvp.agent]} alt="">
+                    {/if}
+                    <div class="tag mvp-tag">MVP</div>
+                    <div class="mvp-text">
+                        <div class="mvp-agent">{mvp.agent}</div>
+                        <div class="mvp-name">{mvp.name}</div>
+                    </div>
+                    <div class="mvp-stats num">
+                        <div>{mvp.kills}/{mvp.deaths}</div>
+                        <div>{mvp.acs}</div>
+                        <div>{mvp.firstkills}</div>
                     </div>
                 </div>
-                <!-- Blank Div to push the stats div to the right -->
-                <div class="flex-auto"></div>
 
-                <!-- Canvas Div -->
-                <div class="absolute inset-0">
-                    <canvas class="w-full h-full" style="object-position: 0%;" bind:this={blue_canvas}></canvas>
-                </div>
-                
-                <!-- Stats Div -->
-                 <!-- I think there is a better way to space out the numbers. Going to keep as is for now -->
-                <div class="mx-4 text-5xl flex flex-col flex-auto z-10">
-                    <div class="my-5 text-right" style="color: {globaltextcolor}">{blue_team.players[0].kills}/{blue_team.players[0].deaths}</div>
-                    <div class="flex-auto"></div>
-                    <div class="my-5 text-right" style="color: {globaltextcolor}">{blue_team.players[0].acs}</div>
-                    <div class="flex-auto"></div>
-                    <div class="my-5 text-right" style="color: {globaltextcolor}">{blue_team.players[0].firstkills}</div>
-                </div>
-            </div>
-            
-            <!-- Bottom Section -->
-            <div class="flex flex-row flex-grow"> 
-                <!-- Map Section -->
-                <div class="relative w-[50%] flex overflow-hidden pr-3">
-                    <img class="object-cover size=" src={mapData.mapData[playerData.mapName].splash} alt={playerData.mapName}>
-                    <p class="absolute inset-x-0 bottom-0 pb-5 text-center text-6xl"style="color: {globaltextcolor}"> {playerData.mapName} </p>
-    
-                </div>
-                <!--For loop using {#each}-->
-                <!-- Other Player Stats Section -->
-                <div class="flex flex-col min-w-[68%] w-[75%] gap-3">
-                    {#each blue_team.players.slice(1) as player}
-                        <StatsPlayer 
-                            orientation="left" 
-                            playerData={player} 
-                            colorData={{bg: leftbgcolor, text: leftbigtextcolor, smalltext: leftsmalltextcolor}} 
-                            agentData={mapData.agentData}
-                            bind:height={stats_height}
-                        />
-                    {/each}
+                <div class="lower">
+                    <div class="block">
+                        {#if side === 'left'}
+                            {#if map}<img class="map" src={map.splash} alt="">{/if}
+                            <div class="tag map-tag">{playerData.mapName}</div>
+                        {:else if logos.sponsor}
+                            <img class="sponsor" src={logos.sponsor} alt="">
+                        {/if}
+                    </div>
+                    <div class="players">
+                        {#each team.players.slice(1, ROWS + 1) as player (player.puuid)}
+                            <StatsPlayer {player} {side} icon={$agents[player.agent]?.displayIcon} />
+                        {/each}
+                    </div>
                 </div>
             </div>
-        
-        </div>
+        {/each}
 
-        <!-- Middle Side -->
-        <div class = "w-[11.3%] p-5 flex flex-col flex-grow">
-            <!-- Top Image -->
-            <div class="min-h-[16%] overflow-hidden"> 
-                <img src="https://i.postimg.cc/rFcBLJsY/1280px-HD-transparent-picture.png" alt="vct" class="w-full h-full py-5 object-contain">
+        <div class="centre">
+            <div class="art">
+                {#if map}<img src={map.splash} alt="">{/if}
             </div>
-
-            <!-- Middle Nameplates -->
-            <div class="h-[30%] max-h-[30%] flex flex-col flex-auto text-3xl text-center mt-5 bg-black bg-opacity-45">
-                <div class="my-7" style="color: {globaltextcolor}"> K/D </div>
-                <div class="flex-auto"></div>
-                <div class="my-7" style="color: {globaltextcolor}"> ACS </div>
-                <div class="flex-auto"></div>
-                <div class="my-7" style="color: {globaltextcolor}"> First Kills </div>
+            <div class="event">
+                {#if logos.event}<img src={logos.event} alt="">{/if}
             </div>
-            
-
-            <div class="flex flex-col flex-auto gap-3 bg-black bg-opacity-45 pt-5">
-                {#each blue_team.players.slice(1) as player}
-                <div class= "" style="height: {stats_height}px;">
-                        <div class="flex flex-col h-full items-center justify-center gap-y-5">
-                            <div class = "text-center text-2xl" style="color: {globaltextcolor}"> K/D </div>
-                            <div class = "text-center text-2xl" style="color: {globaltextcolor}"> ACS </div>
-                        </div>
+            <div class="mvp-labels">
+                <div>KD</div>
+                <div>ACS</div>
+                <div>First Kills</div>
+            </div>
+            <div class="row-labels">
+                <!-- eslint-disable-next-line @typescript-eslint/no-unused-vars -->
+                {#each Array(ROWS) as _}
+                    <div>
+                        <div>KD</div>
+                        <div>ACS</div>
                     </div>
                 {/each}
             </div>
         </div>
 
-        <!-- Right Side -->
-        <div class="w-[42.7%] p-5 flex flex-col flex-grow">
-            <!-- Top Bar -->
-            <div class='h-[16%] grid grid-cols-3' style="background-color: {rightbgcolor};">
-                <div class='text-9xl text-left m-3' style="color: {rightbigtextcolor}"> {red_team.rounds_won} </div>
-                <div class="flex justify-center items-center opacity-20">
-                    <img src="https://i.postimg.cc/rFcBLJsY/1280px-HD-transparent-picture.png" alt="ur mom">
-                </div>
-                <div class="mr-8 my-5 items-center justify-items-end"> 
-                    <div class='text-7xl text-right' style="color: {rightbigtextcolor}">{red_team.team_name.toUpperCase().substring(0, 5)} </div>
-                    <div class='text-4xl text-right' style="color: {rightsmalltextcolor}">{red_team.won} </div> 
-                </div> 
-            </div>
-            <!-- MVP Section -->
-            <div class="h-[30%] max-h-[30%] my-5 grid grid-cols-3 bg-black bg-opacity-45 relative" bind:this={red_div}>
-                <!-- Stats Div -->
-                <div class="mx-4 text-5xl flex flex-col flex-auto z-10">
-                    <div class="my-5 text-left" style="color: {globaltextcolor}">{red_team.players[0].kills}/{red_team.players[0].deaths}</div>
-                    <div class="flex-auto"></div>
-                    <div class="my-5 text-left" style="color: {globaltextcolor}">{red_team.players[0].acs}</div>
-                    <div class="flex-auto"></div>
-                    <div class="my-5 text-left" style="color: {globaltextcolor}">{red_team.players[0].firstkills}</div>
-                </div>
-                
-                <!-- Blank Div to push the stats div to the left -->
-                <div class="flex-auto"></div>
-                
-                <!-- Canvas Div -->
-                <div class="absolute inset-0">
-                    <canvas class="w-full h-full" style="object-position: 0%;" bind:this={red_canvas}></canvas>
-                </div>
-                
-                <!-- Text Divs -->
-                <div class="flex flex-col flex-auto z-10 w-full">
-                    <div class='my-8 w-full text-6xl text-center' style="background-color: {mvpbannerbgcolor}; color: {mvpbannertextcolor}">MVP</div>
-                    <div class="flex-auto"></div>
-                    
-                    <!-- Container for aligned text -->
-                    <div class="w-full mb-5 pr-8 flex flex-col items-end">
-                        <!-- Agent name -->
-                        <div class="text-3xl" style="color: {mvpagentcolor}">
-                            {red_team.players[0].agent.toUpperCase()}
-                        </div>
-                        
-                        <!-- Player name -->
-                        <div 
-                            class="text-4xl whitespace-nowrap"
-                            style="
-                                color: {mvptextcolor};
-                                transform: {red_team.players[0].name.length > 15 ? 'scale(0.8)' : 'scale(1)'};
-                                transform-origin: right;
-                            "
-                        >
-                            {red_team.players[0].name.toUpperCase()}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Bottom Section -->
-            <div class="flex flex-row flex-grow"> 
-                <!--For loop using {#each}-->
-                <!-- Other Player Stats Section -->
-                <div class="flex flex-col min-w-[68%] w-[75%] gap-3">
-                    {#each red_team.players.slice(1) as player}
-                        <StatsPlayer  orientation="right" playerData={player} colorData={{bg: rightbgcolor, text: rightbigtextcolor, smalltext: rightsmalltextcolor}} agentData={mapData.agentData}/>
-                    {/each}
-                </div>
-
-                <!-- Map Section -->
-                <div class="relative w-[50%] ml-3 justify items-end" style="background-color: {rightbgcolor};">
-                    <img src="https://i.postimg.cc/rFcBLJsY/1280px-HD-transparent-picture.png" alt="ur mom">
-                </div>
-
-            </div>
-        
-        </div>
-        
+        <div class="bar upper"></div>
+        <div class="bar under"></div>
     </div>
-
-
-</main>
+</div>
 
 <style>
-    /* *{
-        font-family: '`{globalFont.family}`, sans-serif';
-    } */
-</style>
+    .frame {
+        container-type: inline-size;
+        width: 100%;
+        aspect-ratio: 1253 / 711;
+    }
 
+    .scoreboard {
+        --u: calc(100cqw / 1253);
+        --header: calc(157 * var(--u));
+        --mvp: calc(224 * var(--u));
+        position: relative;
+        display: grid;
+        grid-template: 100% / 504fr 245fr 504fr;
+        grid-template-areas: 'left centre right';
+        height: 100%;
+        overflow: hidden;
+        border-radius: calc(6 * var(--u));
+        line-height: 1;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    /* The app sets a font on every element, so it has to be replaced on every element here */
+    .scoreboard,
+    .scoreboard :global(*) {
+        font-family: 'Replica', 'Helvetica Neue', Arial, sans-serif;
+    }
+
+    .scoreboard :global(.num),
+    .scoreboard :global(.num *) {
+        font-family: 'Foundry', 'Helvetica Neue', Arial, sans-serif;
+    }
+
+    /* Three stacked bands. Both sides and the centre share them, so they always line up. */
+    .side,
+    .centre {
+        position: relative;
+        display: grid;
+        grid-template-columns: 100%;
+        grid-template-rows: var(--header) var(--mvp) minmax(0, 1fr);
+        min-width: 0;
+        height: 100%;
+    }
+
+    .side {
+        background: var(--bg);
+        color: var(--text);
+    }
+
+    .left { grid-area: left; }
+    .right { grid-area: right; }
+
+    .centre {
+        grid-area: centre;
+        background: #161616;
+        color: var(--general);
+        text-align: center;
+    }
+
+    .bar {
+        position: absolute;
+        inset-inline: 0;
+        height: calc(7 * var(--u));
+        background: linear-gradient(90deg, var(--left-accent) 40%, var(--right-accent) 60%);
+    }
+
+    .upper { top: calc(150 * var(--u)); }
+    .under { top: calc(374 * var(--u)); }
+
+    .art {
+        position: absolute;
+        inset: 0 0 auto;
+        height: calc(var(--header) + var(--mvp));
+        overflow: hidden;
+    }
+
+    /* Every column shows its own part of one image that spans the whole scoreboard */
+    .art img {
+        position: absolute;
+        left: 0;
+        width: calc(1253 * var(--u));
+        max-width: none;
+        height: calc(var(--header) + var(--mvp));
+        object-fit: cover;
+        opacity: 0.4;
+    }
+
+    .centre .art { height: var(--header); }
+    .centre .art img { left: calc(-504 * var(--u)); }
+    .right .art img { left: calc(-749 * var(--u)); }
+
+    /* Header */
+    .header {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: calc(12 * var(--u));
+        padding: 0 calc(15 * var(--u)) calc(7 * var(--u)) calc(38 * var(--u));
+    }
+
+    .team-logo {
+        flex: none;
+        width: calc(100 * var(--u));
+        height: calc(106 * var(--u));
+        object-fit: contain;
+    }
+
+    .team-name { font-size: calc(40 * var(--u)); }
+
+    .result {
+        margin-top: calc(11 * var(--u));
+        color: var(--accent);
+        font-size: calc(22 * var(--u));
+    }
+
+    .score {
+        margin-left: auto;
+        font-size: calc(72 * var(--u));
+    }
+
+    .right .header {
+        flex-direction: row-reverse;
+        padding-right: calc(24 * var(--u));
+        padding-left: calc(15 * var(--u));
+        text-align: right;
+    }
+
+    .right .team-logo { width: calc(114 * var(--u)); }
+
+    .right .header:not(:has(.team-logo)) { padding-right: calc(38 * var(--u)); }
+
+    .right .score {
+        margin-right: auto;
+        margin-left: 0;
+    }
+
+    /* MVP: always dark, since presets pick its text colors for a dark background */
+    .mvp {
+        position: relative;
+        background: linear-gradient(rgb(8 8 8 / 0.75), rgb(8 8 8 / 0.97) 90%);
+        overflow: hidden;
+    }
+
+    .portrait {
+        position: absolute;
+        top: calc(-62 * var(--u));
+        left: calc(-67 * var(--u));
+        width: calc(640 * var(--u));
+        max-width: none;
+    }
+
+    .right .portrait {
+        right: calc(-67 * var(--u));
+        left: auto;
+    }
+
+    .tag {
+        position: absolute;
+        display: grid;
+        place-items: center;
+        height: calc(38 * var(--u));
+        background: var(--banner-bg);
+        color: var(--banner-text);
+        font-size: calc(20 * var(--u));
+    }
+
+    .mvp-tag {
+        top: 0;
+        left: 0;
+        width: calc(87 * var(--u));
+        border-bottom-right-radius: calc(5 * var(--u));
+    }
+
+    .right .mvp-tag {
+        right: 0;
+        left: auto;
+        border-radius: 0 0 0 calc(5 * var(--u));
+    }
+
+    .mvp-text {
+        position: absolute;
+        bottom: calc(18 * var(--u));
+        left: calc(21 * var(--u));
+        max-width: calc(350 * var(--u));
+    }
+
+    .right .mvp-text {
+        right: calc(21 * var(--u));
+        left: auto;
+        text-align: right;
+    }
+
+    .mvp-agent {
+        color: var(--mvp-agent);
+        font-size: calc(24 * var(--u));
+    }
+
+    .mvp-name {
+        overflow: hidden;
+        margin-top: calc(6 * var(--u));
+        color: var(--mvp-name);
+        font-size: calc(33 * var(--u));
+        line-height: 1.15;
+        text-overflow: ellipsis;
+    }
+
+    .mvp-stats,
+    .mvp-labels {
+        display: grid;
+        align-content: center;
+        grid-auto-rows: calc(48 * var(--u));
+        align-items: center;
+        height: calc(217 * var(--u));
+    }
+
+    .mvp-stats {
+        position: relative;
+        padding: 0 calc(15 * var(--u));
+        color: var(--general);
+        font-size: calc(37 * var(--u));
+        text-align: right;
+    }
+
+    .right .mvp-stats { text-align: left; }
+
+    .mvp-labels { font-size: calc(19 * var(--u)); }
+
+    .event {
+        position: relative;
+        display: grid;
+        place-items: center;
+        height: calc(150 * var(--u));
+        padding: calc(18 * var(--u));
+    }
+
+    .event img {
+        width: 100%;
+        height: calc(114 * var(--u));
+        object-fit: contain;
+    }
+
+    /* Players */
+    .lower {
+        position: relative;
+        display: grid;
+        grid-template: 100% / calc(201 * var(--u)) minmax(0, 1fr);
+        background: var(--bg);
+    }
+
+    .right .lower { grid-template-columns: minmax(0, 1fr) calc(201 * var(--u)); }
+
+    .block {
+        position: relative;
+        min-width: 0;
+    }
+
+    .right .block { order: 1; }
+
+    .map {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .map-tag {
+        bottom: 0;
+        left: 0;
+        min-width: calc(156 * var(--u));
+        padding: 0 calc(12 * var(--u));
+        border-top-right-radius: calc(5 * var(--u));
+    }
+
+    .sponsor {
+        width: 100%;
+        height: 100%;
+        padding: calc(28 * var(--u));
+        object-fit: contain;
+    }
+
+    .players,
+    .row-labels {
+        display: grid;
+        grid-template-columns: 100%;
+        grid-template-rows: repeat(4, minmax(0, 1fr));
+        min-width: 0;
+        height: 100%;
+    }
+
+    .row-labels { font-size: calc(13 * var(--u)); }
+
+    .row-labels > div {
+        display: grid;
+        align-content: center;
+        align-items: center;
+        grid-auto-rows: calc(31 * var(--u));
+    }
+
+    .row-labels > div + div { box-shadow: inset 0 calc(1.5 * var(--u)) var(--banner-bg); }
+</style>

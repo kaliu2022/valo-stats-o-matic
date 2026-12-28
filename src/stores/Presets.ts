@@ -3,6 +3,24 @@ import { writable, type Writable } from "svelte/store";
 
 
 export const presets: Writable<Record<string, App.ColorPreset>> = writable ({
+    'Red Bull 26': {
+        preset_id: 6,
+        leftbgcolor: '#000000',
+        leftbigtextcolor: '#ffffff',
+        leftsmalltextcolor: '#c44a22',
+        
+        rightbgcolor: '#000000',
+        rightbigtextcolor: '#ffffff',
+        rightsmalltextcolor:  '#c44a22',
+
+        mvpbannerbgcolor: '#1a3560',
+        mvpbannertextcolor:  '#ffffff',
+        mvpagentcolor:  '#ffffff',
+        mvptextcolor: '#ffffff',
+        globaltextcolor: '#ffffff',
+        font: 'Arial',
+        share_code: 'BRD026'
+    },
     'Champs 24': {
         preset_id: 1,
         leftbgcolor: '#c2ae75',
@@ -98,21 +116,21 @@ export const presets: Writable<Record<string, App.ColorPreset>> = writable ({
 
 export const currentColor: Writable<App.ColorPreset> = writable (
     {
-        preset_id: 1,
-        leftbgcolor: '#c2ae75',
-        leftbigtextcolor: '#131313',
-        leftsmalltextcolor: '#db3131',
+        preset_id: 6,
+        leftbgcolor: '#000000',
+        leftbigtextcolor: '#ffffff',
+        leftsmalltextcolor: '#c44a22',
         
-        rightbgcolor: '#131313',
-        rightbigtextcolor: '#c2ae75',
-        rightsmalltextcolor:  '#ffffff',
+        rightbgcolor: '#000000',
+        rightbigtextcolor: '#ffffff',
+        rightsmalltextcolor:  '#c44a22',
 
-        mvpbannerbgcolor: '#db3131',
-        mvpbannertextcolor:  '#131313',
+        mvpbannerbgcolor: '#1a3560',
+        mvpbannertextcolor:  '#ffffff',
         mvpagentcolor:  '#ffffff',
-        mvptextcolor: '#c2ae75',
-        globaltextcolor: '#c2ae75',
+        mvptextcolor: '#ffffff',
+        globaltextcolor: '#ffffff',
         font: 'Arial',
-        share_code: 'BTU17Y'
+        share_code: 'BRD026'
     }
 )

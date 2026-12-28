@@ -28,6 +28,16 @@ export default ts.config(
 		}
 	},
 	{
+		// TypeScript already checks this, and no-undef doesn't know about global types like App
+		files: ['**/*.ts', '**/*.svelte'],
+		rules: { 'no-undef': 'off' }
+	},
+	{
+		// Compiler warnings are reported by `npm run check`
+		files: ['**/*.svelte'],
+		rules: { 'svelte/valid-compile': ['error', { ignoreWarnings: true }] }
+	},
+	{
 		ignores: ['build/', '.svelte-kit/', 'dist/']
 	}
 );

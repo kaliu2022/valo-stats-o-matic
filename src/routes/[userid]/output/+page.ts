@@ -1,61 +1,31 @@
 import type { PageLoad } from './$types';
-import { browser } from '$app/environment';
-import { invalidate } from '$app/navigation';
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export const load: PageLoad = async ({ params, parent }) => {
   const { supabase } = await parent();
-  
-  try {
-    const { data: userData, error } = await supabase
-      .schema('stats')
-      .from('users')
-      .select('user_id, current_preset, current_match')
-      .or(params.userid.includes('-') 
-        ? `user_id.eq.${params.userid}` 
-        : `provider_username.eq.${params.userid},provider_id.eq.${params.userid}`
-      )
-      .single();
 
-    if (error) throw error;
+  // Quoted so that names containing commas, dots or brackets can't break the filter
+  const quoted = `"${params.userid.replace(/["\\]/g, '\\$&')}"`;
 
-    if (browser) {
-      console.log('Subscribing to changes for user:', userData.user_id);
-      
-      const channel = supabase
-        .channel(`user:${userData.user_id}`) // Unique channel name
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'stats',
-            table: 'users',
-            filter: `user_id=eq.${userData.user_id}` // Add quotes if string/UUID
-          },
-          (payload) => {
-            console.log('Realtime update:', payload.new);
-            window.location.reload(); // Soft refresh instead of reload
-          }
-        )
-        .subscribe();
+  const { data, error } = await supabase
+    .schema('stats')
+    .from('users')
+    .select('user_id, current_preset, current_match')
+    .or(UUID.test(params.userid)
+      ? `user_id.eq.${params.userid}`
+      : `provider_username.eq.${quoted},provider_id.eq.${quoted}`
+    )
+    .limit(1)
+    .maybeSingle();
 
-      return {
-        match: userData.current_match,
-        preset: userData.current_preset,
-        hideHeader: true,
-        destroy: () => {
-          supabase.removeChannel(channel);
-        }
-      };
-    }
+  if (error) console.error('Failed to load output:', error);
 
-    return {
-      match: userData.current_match,
-      preset: userData.current_preset,
-      hideHeader: true
-    };
-
-  } catch (error) {
-    console.error(error);
-    return { status: 500, hideHeader: true };
-  }
+  return {
+    outputUserId: data?.user_id as string | undefined,
+    match: data?.current_match as App.LocalMatch | undefined,
+    preset: data?.current_preset as App.ColorPreset | undefined,
+    loadFailed: !!error,
+    hideHeader: true
+  };
 };

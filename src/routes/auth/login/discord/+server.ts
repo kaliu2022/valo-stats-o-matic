@@ -1,16 +1,19 @@
-import { redirect } from "@sveltejs/kit"
+import { redirect } from '@sveltejs/kit';
+import { PUBLIC_SUPABASE_URL } from '$env/static/public';
+import type { RequestHandler } from './$types';
 
-export const GET = async ({locals: {supabase}, url}) => {
-    const {data} = await supabase.auth.signInWithOAuth ({
-        provider: "discord",
-        options: {
-            redirectTo: url.origin + "/auth/callback"
-        }
-    })
-
-    if (data.url) {
-        redirect(307, data.url)
+export const GET: RequestHandler = async ({ locals: { supabase }, url }) => {
+    // Still the placeholder from .env.example
+    if (PUBLIC_SUPABASE_URL.includes('your-project')) {
+        redirect(303, '/auth/error?message=not_configured');
     }
 
-    redirect(307, "/auth/error")
-}
+    const { data } = await supabase.auth.signInWithOAuth({
+        provider: 'discord',
+        options: {
+            redirectTo: `${url.origin}/auth/callback`
+        }
+    });
+
+    redirect(303, data.url ?? '/auth/error?message=auth_failed');
+};

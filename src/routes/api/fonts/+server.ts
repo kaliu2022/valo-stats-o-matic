@@ -7,7 +7,7 @@ export async function GET() {
             `https://www.googleapis.com/webfonts/v1/webfonts?key=${env.GOOGLE_FONTS_API_KEY}`
         );
         const data = await response.json();
-        const fonts = data.items.map((font: any) => ({
+        const fonts = data.items.map((font: { family: string; category: string }) => ({
             family: font.family,
             category: font.category
         }));
