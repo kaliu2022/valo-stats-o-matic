@@ -29,7 +29,7 @@
     let popupMessage = "";
     let errorMessage = '';
     let region = 'na';
-    let isSample = false;
+    let notice = '';
 
     let colors: App.ColorPreset = {
         preset_id: $currentColor.preset_id ?? 0,
@@ -95,7 +95,7 @@
                 selection = await response.json();
                 value = 0;
                 player = terms[0];
-                isSample = false;
+                notice = response.headers.get('x-match-notice') ?? '';
                 selection[value].red_team.team_name = rtname;
                 selection[value].blue_team.team_name = btname;
             }
@@ -264,7 +264,7 @@
         stats = result.stats as App.LocalMatch[];
         player = result.player.split('#')[0];
         searchTerm = result.player;
-        isSample = result.isSample;
+        notice = result.notice;
         selection = stats;
         if (selection.length > 0) {
             selection[value].red_team.team_name = rtname;
@@ -396,8 +396,8 @@
                 
         </div>
 
-        {#if isSample}
-            <p class="bg-slate-500 px-4 pt-2 text-white">Showing sample data because live matches could not be loaded.</p>
+        {#if notice}
+            <p class="bg-slate-500 px-4 pt-2 text-white">{notice}</p>
         {/if}
 
         <!-- <div class="w-[1280px] h-[720px]"> -->

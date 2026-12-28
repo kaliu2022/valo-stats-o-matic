@@ -46,7 +46,7 @@ export const load: PageLoad = async ({ fetch, parent }) => {
                 return {
                     stats,
                     player: player ? `${player.name}#${player.tag}` : `${DEFAULT_PLAYER.name}#${DEFAULT_PLAYER.tag}`,
-                    isSample: false
+                    notice: response.headers.get('x-match-notice') ?? ''
                 };
             }
             // Only "not found" is specific to this player, anything else would fail for the next one too
@@ -57,7 +57,7 @@ export const load: PageLoad = async ({ fetch, parent }) => {
         return {
             stats: processMatches(await sample.json()),
             player: SAMPLE_PLAYER,
-            isSample: true
+            notice: 'Showing sample data because live matches could not be loaded.'
         };
     })();
 

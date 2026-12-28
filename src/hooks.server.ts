@@ -59,7 +59,7 @@ const supabase: Handle = async ({ event, resolve }) => {
        * Supabase libraries use the `content-range` and `x-supabase-api-version`
        * headers, so we need to tell SvelteKit to pass it through.
        */
-      return name === 'content-range' || name === 'x-supabase-api-version'
+      return name === 'content-range' || name === 'x-supabase-api-version' || name === 'x-match-notice'
     },
   })
 }

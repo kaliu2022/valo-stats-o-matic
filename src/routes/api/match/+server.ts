@@ -1,10 +1,25 @@
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
+import { createCache } from '../../../utils/cache';
 import { processMatches } from '../../../utils/match';
 import type { RequestHandler } from './$types';
 
 const API_BASE = 'https://api.henrikdev.xyz/valorant/v4';
 const REGIONS = ['na', 'eu', 'ap', 'kr', 'latam', 'br'];
+const MINUTE = 60 * 1000;
+
+// All visitors share the rate limit of one API key, and a search takes a request for the list and one
+// for each match. The ids of each player's recent matches are kept briefly, to notice new matches.
+const matchIds = createCache<string[]>(500, () => MINUTE);
+
+// Finished matches don't change, except that player names can be missing at first.
+// Null is a match that the scoreboard can't show, such as a deathmatch.
+const matches = createCache<{ match: App.LocalMatch | null; final: boolean }>(2000, ({ final }) =>
+    final ? Infinity : MINUTE
+);
+
+// When the API said that the rate limit is over
+let limitedUntil = 0;
 
 class MatchError extends Error {
     status: number;
@@ -15,7 +30,15 @@ class MatchError extends Error {
     }
 }
 
+function rateLimitError() {
+    const seconds = Math.ceil((limitedUntil - Date.now()) / 1000);
+    const wait = seconds > 0 ? `in ${seconds} second${seconds === 1 ? '' : 's'}` : 'in a minute';
+    return new MatchError(429, `Too many requests, please try again ${wait}.`);
+}
+
 async function fetchApi<T>(path: string, apiKey: string): Promise<T> {
+    if (limitedUntil > Date.now()) throw rateLimitError();
+
     const response = await fetch(`${API_BASE}${path}`, {
         headers: { Authorization: apiKey },
         signal: AbortSignal.timeout(15000)
@@ -26,14 +49,29 @@ async function fetchApi<T>(path: string, apiKey: string): Promise<T> {
     switch (response.status) {
         case 404:
             throw new MatchError(404, 'User not found!');
-        case 429:
-            throw new MatchError(429, 'Too many requests, please wait a minute and try again.');
+        case 429: {
+            const seconds = Number(response.headers.get('x-ratelimit-reset'));
+            if (seconds > 0) limitedUntil = Date.now() + Math.min(seconds, 60) * 1000;
+            throw rateLimitError();
+        }
         case 401:
         case 403:
             throw new MatchError(503, 'The match API rejected the VALORANT_API_KEY.');
         default:
             throw new MatchError(502, `The match API is unavailable (status ${response.status}).`);
     }
+}
+
+async function loadMatch(region: string, id: string, apiKey: string) {
+    const data = await fetchApi<App.ValorantMatch>(`/match/${region}/${id}`, apiKey);
+    return {
+        match: processMatches({ status: 200, data: [data] })[0] ?? null,
+        final: data.metadata.is_completed && data.players.every((player) => player.name)
+    };
+}
+
+function toSelection(found: (App.LocalMatch | null | undefined)[]): App.LocalMatch[] {
+    return found.filter((match) => !!match).map((match, index) => ({ ...match, index }));
 }
 
 export const GET: RequestHandler = async ({ url }) => {
@@ -55,30 +93,48 @@ export const GET: RequestHandler = async ({ url }) => {
         return json({ error: 'A puuid, or a name and tag, is required.' }, { status: 400 });
     }
 
+    // Player names are not case sensitive
+    const playerKey = playerPath.toLowerCase();
+
     try {
         const apiKey = env.VALORANT_API_KEY;
         if (!apiKey) throw new MatchError(503, 'VALORANT_API_KEY is not set, so matches cannot be loaded.');
 
-        const matches = await fetchApi<App.ValorantMatch[]>(`${playerPath}?mode=custom`, apiKey);
+        const ids = await matchIds.get(playerKey, async () => {
+            const list = await fetchApi<App.ValorantMatch[]>(`${playerPath}?mode=custom`, apiKey);
+            return list.map((match) => match.metadata.match_id);
+        });
 
         // The match list can be missing player names, so each match is fetched individually.
-        const fullMatches = await Promise.all(
-            matches.map((match) =>
-                fetchApi<App.ValorantMatch>(`/match/${region}/${match.metadata.match_id}`, apiKey)
-            )
+        const found = await Promise.all(
+            ids.map((id) => matches.get(id, () => loadMatch(region, id, apiKey)))
         );
 
-        const selection = processMatches({ status: 200, data: fullMatches });
+        const selection = toSelection(found.map(({ match }) => match));
         if (selection.length === 0) {
             throw new MatchError(404, 'No recent custom matches found for this player.');
         }
         return json(selection);
     } catch (error) {
-        if (error instanceof MatchError) {
-            console.warn('Match lookup failed:', error.message);
-            return json({ error: error.message }, { status: error.status });
+        const known = error instanceof MatchError;
+        if (known) console.warn('Match lookup failed:', error.message);
+        else console.error('Error fetching match data:', error);
+
+        const status = known ? error.status : 502;
+        const message = known ? error.message : 'Failed to fetch match data, please try again later.';
+
+        // If the API is busy or down, matches from an earlier search are better than none
+        if (status !== 404) {
+            const saved = toSelection(
+                (matchIds.peek(playerKey) ?? []).map((id) => matches.peek(id)?.match)
+            );
+            if (saved.length > 0) {
+                return json(saved, {
+                    headers: { 'x-match-notice': `Showing saved matches, newer ones may be missing. ${message}` }
+                });
+            }
         }
-        console.error('Error fetching match data:', error);
-        return json({ error: 'Failed to fetch match data, please try again later.' }, { status: 502 });
+
+        return json({ error: message }, { status });
     }
 };
