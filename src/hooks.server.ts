@@ -1,8 +1,19 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
-import { type Handle, redirect } from '@sveltejs/kit'
+import { type Handle, type HandleFetch, redirect } from '@sveltejs/kit'
 import { sequence } from '@sveltejs/kit/hooks'
 
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } from '$env/static/public'
+
+// The content security policy is in svelte.config.js, because SvelteKit has to add its own scripts to it
+const securityHeaders: Handle = async ({ event, resolve }) => {
+  const response = await resolve(event)
+  response.headers.set('X-Content-Type-Options', 'nosniff')
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  // Pages of logged in users contain their session, so they must never be stored for others
+  if (!response.headers.has('Cache-Control')) response.headers.set('Cache-Control', 'private, no-cache')
+  return response
+}
 
 const supabase: Handle = async ({ event, resolve }) => {
   /**
@@ -80,4 +91,15 @@ const authGuard: Handle = async ({ event, resolve }) => {
   return resolve(event)
 }
 
-export const handle: Handle = sequence(supabase, authGuard)
+export const handle: Handle = sequence(securityHeaders, supabase, authGuard)
+
+// While rendering a page, the server calls its own API. This tells the API who that is for.
+export const handleFetch: HandleFetch = async ({ event, request, fetch }) => {
+  if (new URL(request.url).origin === event.url.origin) {
+    for (const name of ['cf-connecting-ip', 'x-real-ip']) {
+      const ip = event.request.headers.get(name)
+      if (ip) request.headers.set(name, ip)
+    }
+  }
+  return fetch(request)
+}

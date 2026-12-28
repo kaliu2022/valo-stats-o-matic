@@ -27,7 +27,9 @@ export const load: PageLoad = async ({ fetch, parent }) => {
             if (error) console.error('Failed to load the last match:', error);
 
             const lastMatch = data?.current_match as App.LocalMatch | null | undefined;
-            puuids = lastMatch?.red_team?.players?.map((p) => p.puuid) ?? [];
+            const players = lastMatch?.red_team?.players;
+            // Limited because each one is a search, and users can save anything as their last match
+            puuids = Array.isArray(players) ? players.slice(0, 5).map((p) => p?.puuid ?? '') : [];
             region = lastMatch?.region ?? region;
         }
 

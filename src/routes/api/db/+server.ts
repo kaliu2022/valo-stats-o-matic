@@ -29,14 +29,26 @@ export async function GET({ url, locals }) {
 
 export async function POST({ request, locals }) {
   const supabase: SupabaseClient = locals.supabase;
-  const { action, data } = await request.json();
+  const user: User | null = locals.user;
+
+  if (!user) {
+    return error(401, 'You are not logged in.');
+  }
+
+  const { action, data } = (await request.json().catch(() => null)) ?? {};
 
   switch (action) {
     case 'updateUserPreset':
-      return await updateUserPreset(data, supabase);
+      return await updateUserPreset(user.id, data?.preset, supabase);
     default:
       return error(400, 'Invalid action');
   }
+}
+
+// The details are only for the log, because they describe the database
+function databaseError(dbError: { message: string }) {
+  console.error('Database error:', dbError.message);
+  return error(500, 'Database error');
 }
 
 // Specific query functions
@@ -47,13 +59,11 @@ async function getUserStats(userId: string | null, supabase: SupabaseClient) {
 
   const { data, error: dbError } = await supabase
     .schema('stats')
-    .from('users')
-    .select('user_id, current_preset, current_match')
-    .eq('provider_username', userId)
+    .rpc('find_output', { lookup: userId })
     .single();
 
   if (dbError) {
-    return error(500, dbError.message);
+    return databaseError(dbError);
   }
 
   return json({
@@ -77,7 +87,7 @@ async function getCurrentMatch(userId: string | null, supabase: SupabaseClient) 
     .single();
 
   if (dbError) {
-    return error(500, dbError.message);
+    return databaseError(dbError);
   }
 
   return json({
@@ -98,7 +108,7 @@ async function getPresets(userid: string | null, supabase: SupabaseClient) {
     .eq("user_id", userid);
 
   if (dbError) {
-    return error(500, dbError.message);
+    return databaseError(dbError);
   }
 
   return json({
@@ -109,11 +119,9 @@ async function getPresets(userid: string | null, supabase: SupabaseClient) {
 
 }
 
-async function updateUserPreset(data: { userId?: string; preset?: App.ColorPreset }, supabase: SupabaseClient) {
-  const { userId, preset } = data;
-
-  if (!userId || !preset) {
-    return error(400, 'User ID and preset are required');
+async function updateUserPreset(userId: string, preset: App.ColorPreset | undefined, supabase: SupabaseClient) {
+  if (!preset) {
+    return error(400, 'A preset is required');
   }
 
   const { error: dbError } = await supabase
@@ -123,7 +131,7 @@ async function updateUserPreset(data: { userId?: string; preset?: App.ColorPrese
     .eq('user_id', userId);
 
   if (dbError) {
-    return error(500, dbError.message);
+    return databaseError(dbError);
   }
 
   return json({

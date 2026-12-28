@@ -2,12 +2,16 @@
     import StatsPlayer from "./StatsPlayer.svelte";
     import agents from "../stores/Agents";
     import maps from "../stores/Maps";
+    import { safeColors, safeLogos } from "../utils/sanitize";
 
     export let playerData: App.LocalMatch;
     export let colors: App.ColorPreset;
     export let logos: App.Logos = {};
 
     const ROWS = 4;
+
+    $: color = safeColors(colors);
+    $: logo = safeLogos(logos);
 
     // Undefined if the map or agent list failed to load, or does not have this one yet
     $: map = $maps[playerData.mapName] as App.ValorantMap | undefined;
@@ -19,18 +23,18 @@
         {
             side: 'left' as const,
             team: playerData.blue_team,
-            logo: logos.left,
-            bg: colors.leftbgcolor,
-            text: colors.leftbigtextcolor,
-            accent: colors.leftsmalltextcolor
+            logo: logo.left,
+            bg: color.leftbgcolor,
+            text: color.leftbigtextcolor,
+            accent: color.leftsmalltextcolor
         },
         {
             side: 'right' as const,
             team: playerData.red_team,
-            logo: logos.right,
-            bg: colors.rightbgcolor,
-            text: colors.rightbigtextcolor,
-            accent: colors.rightsmalltextcolor
+            logo: logo.right,
+            bg: color.rightbgcolor,
+            text: color.rightbigtextcolor,
+            accent: color.rightsmalltextcolor
         }
     ];
 </script>
@@ -42,15 +46,15 @@
 <div class="frame">
     <div
         class="scoreboard"
-        style:--banner-bg={colors.mvpbannerbgcolor}
-        style:--banner-text={colors.mvpbannertextcolor}
-        style:--mvp-agent={colors.mvpagentcolor}
-        style:--mvp-name={colors.mvptextcolor}
-        style:--general={colors.globaltextcolor}
-        style:--left-accent={colors.leftsmalltextcolor}
-        style:--right-accent={colors.rightsmalltextcolor}
+        style:--banner-bg={color.mvpbannerbgcolor}
+        style:--banner-text={color.mvpbannertextcolor}
+        style:--mvp-agent={color.mvpagentcolor}
+        style:--mvp-name={color.mvptextcolor}
+        style:--general={color.globaltextcolor}
+        style:--left-accent={color.leftsmalltextcolor}
+        style:--right-accent={color.rightsmalltextcolor}
     >
-        {#each sides as { side, team, logo, bg, text, accent } (side)}
+        {#each sides as { side, team, logo: teamLogo, bg, text, accent } (side)}
             {@const mvp = team.players[0]}
             <div class="side {side}" style:--bg={bg} style:--text={text} style:--accent={accent}>
                 <!-- The map, dimmed, behind the header and MVP -->
@@ -59,7 +63,7 @@
                 </div>
 
                 <div class="header">
-                    {#if logo}<img class="team-logo" src={logo} alt="">{/if}
+                    {#if teamLogo}<img class="team-logo" src={teamLogo} alt="">{/if}
                     <div class="team">
                         <div class="team-name">{team.team_name.substring(0, 5)}</div>
                         <div class="result">{team.won}</div>
@@ -88,8 +92,8 @@
                         {#if side === 'left'}
                             {#if map}<img class="map" src={map.splash} alt="">{/if}
                             <div class="tag map-tag">{playerData.mapName}</div>
-                        {:else if logos.sponsor}
-                            <img class="sponsor" src={logos.sponsor} alt="">
+                        {:else if logo.sponsor}
+                            <img class="sponsor" src={logo.sponsor} alt="">
                         {/if}
                     </div>
                     <div class="players">
@@ -106,7 +110,7 @@
                 {#if map}<img src={map.splash} alt="">{/if}
             </div>
             <div class="event">
-                {#if logos.event}<img src={logos.event} alt="">{/if}
+                {#if logo.event}<img src={logo.event} alt="">{/if}
             </div>
             <div class="mvp-labels">
                 <div>KD</div>

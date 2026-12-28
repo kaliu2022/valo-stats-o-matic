@@ -14,7 +14,7 @@
         <p>Player searches are sent to a match data provider to get the results. We do not save the results unless you send a match to your output page.</p>
 
         <h2 class="mt-4 text-xl">What Others Can See</h2>
-        <p>The output page has to work in streaming software without logging in. Because of this, your Discord username, Discord ID and last scoreboard are publicly readable. Your email address and profile picture are not.</p>
+        <p>The output page has to work in streaming software without logging in. Because of this, your last scoreboard is publicly readable, and anyone who knows your Discord username or ID can find it. Your email address and profile picture are not public.</p>
         <p>Your saved presets, along with your account's internal ID, can be read by other logged in users. This is how share codes work.</p>
 
         <h2 class="mt-4 text-xl">In Your Browser</h2>
@@ -26,7 +26,8 @@
             <li>Supabase stores accounts and saved data</li>
             <li>Discord handles logging in</li>
             <li>The HenrikDev API receives the player names that are searched for</li>
-            <li>valorant-api.com, Google Fonts, Cloudflare and vlr.gg provide images, fonts and icons that your browser loads</li>
+            <li>valorant-api.com, Discord and vlr.gg provide images that your browser loads</li>
+            <li>Cloudflare and Railway deliver and host this website</li>
         </ul>
 
         <h2 class="mt-4 text-xl">Keeping and Deleting Your Data</h2>

@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import { createCache } from '../../../utils/cache';
+import { createLimit, visitorKey } from '../../../utils/limit';
 import { processMatches } from '../../../utils/match';
 import type { RequestHandler } from './$types';
 
@@ -18,6 +19,14 @@ const matches = createCache<{ match: App.LocalMatch | null; final: boolean }>(20
     final ? Infinity : MINUTE
 );
 
+// Keeps one visitor from using up the rate limit for everyone: enough for three searches a minute that
+// aren't cached at all, out of about five
+const visitors = createLimit(18);
+
+// The first two are not sent to the API as a value, but would change the path of the request
+const PLAYER_TEXT = /^(?!\.{1,2}$).{1,50}$/u;
+const PUUID = /^[\w-]{1,100}$/;
+
 // When the API said that the rate limit is over
 let limitedUntil = 0;
 
@@ -30,14 +39,16 @@ class MatchError extends Error {
     }
 }
 
-function rateLimitError() {
-    const seconds = Math.ceil((limitedUntil - Date.now()) / 1000);
+function rateLimitError(seconds = Math.ceil((limitedUntil - Date.now()) / 1000)) {
     const wait = seconds > 0 ? `in ${seconds} second${seconds === 1 ? '' : 's'}` : 'in a minute';
     return new MatchError(429, `Too many requests, please try again ${wait}.`);
 }
 
-async function fetchApi<T>(path: string, apiKey: string): Promise<T> {
+async function fetchApi<T>(path: string, apiKey: string, visitor: string): Promise<T> {
     if (limitedUntil > Date.now()) throw rateLimitError();
+
+    const wait = visitors.take(visitor);
+    if (wait > 0) throw rateLimitError(wait);
 
     const response = await fetch(`${API_BASE}${path}`, {
         headers: { Authorization: apiKey },
@@ -62,8 +73,8 @@ async function fetchApi<T>(path: string, apiKey: string): Promise<T> {
     }
 }
 
-async function loadMatch(region: string, id: string, apiKey: string) {
-    const data = await fetchApi<App.ValorantMatch>(`/match/${region}/${id}`, apiKey);
+async function loadMatch(region: string, id: string, apiKey: string, visitor: string) {
+    const data = await fetchApi<App.ValorantMatch>(`/match/${region}/${id}`, apiKey, visitor);
     return {
         match: processMatches({ status: 200, data: [data] })[0] ?? null,
         final: data.metadata.is_completed && data.players.every((player) => player.name)
@@ -74,7 +85,7 @@ function toSelection(found: (App.LocalMatch | null | undefined)[]): App.LocalMat
     return found.filter((match) => !!match).map((match, index) => ({ ...match, index }));
 }
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, request, getClientAddress }) => {
     const region = url.searchParams.get('region') ?? '';
     const name = url.searchParams.get('name');
     const tag = url.searchParams.get('tag');
@@ -82,6 +93,10 @@ export const GET: RequestHandler = async ({ url }) => {
 
     if (!REGIONS.includes(region)) {
         return json({ error: `Region must be one of: ${REGIONS.join(', ')}` }, { status: 400 });
+    }
+
+    if (puuid ? !PUUID.test(puuid) : [name, tag].some((text) => text && !PLAYER_TEXT.test(text))) {
+        return json({ error: 'That is not a valid player.' }, { status: 400 });
     }
 
     let playerPath: string;
@@ -96,18 +111,23 @@ export const GET: RequestHandler = async ({ url }) => {
     // Player names are not case sensitive
     const playerKey = playerPath.toLowerCase();
 
+    // Set by Cloudflare or Railway, which would otherwise be the visitor themselves
+    const visitor = visitorKey(
+        request.headers.get('cf-connecting-ip') ?? request.headers.get('x-real-ip') ?? getClientAddress()
+    );
+
     try {
         const apiKey = env.VALORANT_API_KEY;
         if (!apiKey) throw new MatchError(503, 'VALORANT_API_KEY is not set, so matches cannot be loaded.');
 
         const ids = await matchIds.get(playerKey, async () => {
-            const list = await fetchApi<App.ValorantMatch[]>(`${playerPath}?mode=custom`, apiKey);
+            const list = await fetchApi<App.ValorantMatch[]>(`${playerPath}?mode=custom`, apiKey, visitor);
             return list.map((match) => match.metadata.match_id);
         });
 
         // The match list can be missing player names, so each match is fetched individually.
         const found = await Promise.all(
-            ids.map((id) => matches.get(id, () => loadMatch(region, id, apiKey)))
+            ids.map((id) => matches.get(id, () => loadMatch(region, id, apiKey, visitor)))
         );
 
         const selection = toSelection(found.map(({ match }) => match));
