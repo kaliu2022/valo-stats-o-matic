@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { safeColors, safeLogos } from '../src/utils/sanitize.ts';
+import { safeColors, safeLogos, safeText } from '../src/utils/sanitize.ts';
+
+test('keeps only text', () => {
+    assert.equal(safeText('na'), 'na');
+    // As a string, this one would throw an error
+    for (const value of [{ toString: 1, valueOf: 1 }, ['na'], 5, null, undefined]) {
+        assert.equal(safeText(value), '');
+    }
+});
 
 test('keeps only hex colors', () => {
     assert.deepEqual(

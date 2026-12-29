@@ -5,6 +5,7 @@
     import { currentColor, presets } from '../../stores/Presets';
     import { notify } from '../../stores/Toast';
     import { sameColors } from '../../utils/output';
+    import { safeColors } from '../../utils/sanitize';
 
     export let supabase: SupabaseClient;
     export let userid: string | undefined;
@@ -36,8 +37,7 @@
     }
 
     function toColorPreset(preset: App.DatabaseColorPresetResponse): App.ColorPreset {
-        return {
-            preset_id: preset.preset_id,
+        const colors = {
             leftbgcolor: preset.left_background,
             leftbigtextcolor: preset.left_bigtext,
             leftsmalltextcolor: preset.left_smalltext,
@@ -48,10 +48,15 @@
             mvpbannertextcolor: preset.mvpbanner_text,
             mvpagentcolor: preset.mvp_agent,
             mvptextcolor: preset.mvp_text,
-            globaltextcolor: preset.global_text,
+            globaltextcolor: preset.global_text
+        };
+        // Shared presets are written by others
+        return {
+            ...safeColors(colors),
+            preset_id: preset.preset_id,
             font: preset.font,
             share_code: preset.share_code
-        };
+        } as App.ColorPreset;
     }
 
     function toDatabase(colors: App.ColorPreset, preset_name: string) {
@@ -177,7 +182,13 @@
             return;
         }
 
-        const { data, error } = await supabase.from('presets').select('*').eq('share_code', share_code).limit(1);
+        // Loading a preset copies its code, and anyone can reuse one. The oldest is the original.
+        const { data, error } = await supabase
+            .from('presets')
+            .select('*')
+            .eq('share_code', share_code)
+            .order('preset_id')
+            .limit(1);
         if (error) throw error;
         if (data.length === 0) throw new Error(`No preset has the code ${share_code}.`);
 

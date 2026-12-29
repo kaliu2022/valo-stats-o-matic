@@ -4,9 +4,13 @@
 	import { page } from '$app/stores';
 	import Icon from '../components/Icon.svelte';
 	import { PANELS, panelOf } from '../utils/panels';
+	import { safeText } from '../utils/sanitize';
 	const { data: propsData, children } = $props();
     const { supabase, session, user } = $derived(propsData);
 	const panel = $derived($page.url.pathname === '/' ? panelOf($page.url) : null);
+	// Users can change these to anything
+	const avatar = $derived(safeText(user?.user_metadata.avatar_url));
+	const username = $derived(safeText(user?.user_metadata.full_name));
 
 	
 	$effect(() => {
@@ -68,11 +72,11 @@
 
 			<div class="flex w-14 shrink-0 flex-col items-center justify-center gap-3 lg:mt-auto lg:w-full lg:py-4">
 				{#if user}
-					{#if user.user_metadata.avatar_url}
+					{#if avatar}
 						<img
-							src={user.user_metadata.avatar_url}
-							alt="Logged in as {user.user_metadata.full_name ?? 'you'}"
-							title={user.user_metadata.full_name}
+							src={avatar}
+							alt="Logged in as {username || 'you'}"
+							title={username}
 							class="hidden h-9 w-9 rounded-full lg:block"
 						/>
 					{/if}

@@ -49,9 +49,8 @@
     $: match = matches[selected] as App.LocalMatch | undefined;
     $: output = match && buildOutput(match, { left: leftName, right: rightName }, $currentColor, $logos, $layers);
 
-    // Discord users get their username in the address instead of an ID
-    $: username = user?.app_metadata.provider === 'discord' ? user.user_metadata.full_name : user?.id;
-    $: outputUrl = username ? `/${encodeURIComponent(username)}/output` : undefined;
+    // The username works too, but it can change and then belong to someone else
+    $: outputUrl = user ? `/${user.id}/output` : undefined;
 
     $: status = !user
         ? ('loggedout' as const)
@@ -154,9 +153,6 @@
             rightsmalltextcolor: colors.leftsmalltextcolor
         }));
     }
-
-    // Handled in onMount. Without this, a failure while the server renders the page would crash the server.
-    data.statsPromise.catch(() => {});
 
     onMount(async () => {
         try {

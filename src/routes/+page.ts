@@ -1,4 +1,5 @@
 import { processMatches } from '../utils/match';
+import { safeText } from '../utils/sanitize';
 import type { PageLoad } from './$types'
 import { updateAgents } from '../stores/Agents';
 import { updateMaps } from '../stores/Maps';
@@ -31,8 +32,8 @@ export const load: PageLoad = async ({ fetch, parent }) => {
             const lastMatch = data?.current_match as App.LocalMatch | null | undefined;
             const players = lastMatch?.red_team?.players;
             // Limited because each one is a search, and users can save anything as their last match
-            puuids = Array.isArray(players) ? players.slice(0, 5).map((p) => p?.puuid ?? '') : [];
-            region = lastMatch?.region ?? region;
+            puuids = Array.isArray(players) ? players.slice(0, 5).map((p) => safeText(p?.puuid)) : [];
+            region = safeText(lastMatch?.region) || region;
         }
 
         const queries = puuids.length > 0
@@ -68,6 +69,10 @@ export const load: PageLoad = async ({ fetch, parent }) => {
             notice: 'Showing sample data because live matches could not be loaded.'
         };
     })();
+
+    // The page handles this in onMount. Without this, a failure while the server renders the page would
+    // crash the server. It has to be here, because the page itself is not reached if the layout fails.
+    statsPromise.catch(() => {});
 
     return {
         statsPromise
