@@ -1,7 +1,7 @@
 <div class="px-6 py-10">
     <div class="mx-auto flex max-w-3xl flex-col gap-3 leading-relaxed">
         <h1 class="heading text-5xl">Privacy Policy</h1>
-        <p>Effective date: December 28, 2026</p>
+        <p>Effective date: December 29, 2026</p>
         <p>Val StatOMatic is operated by Ethan Nguyen ("we," "us," or "our"). This Privacy Policy explains what data we handle when you use it.</p>
 
         <h2 class="mt-4 text-xl font-bold">What We Store</h2>
@@ -9,6 +9,7 @@
         <ul class="list-disc pl-6">
             <li>Your Discord account details: ID, username, email address and profile picture</li>
             <li>The color presets you save</li>
+            <li>The last player you searched for</li>
             <li>The last scoreboard you sent to your output page, including its player names, statistics, team names, logos and colors</li>
         </ul>
         <p>Player searches are sent to a match data provider to get the results. We do not save the results unless you send a match to your output page.</p>

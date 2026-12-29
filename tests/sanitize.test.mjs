@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { safeColors, safeLogos, safeText } from '../src/utils/sanitize.ts';
+import { safeColors, safeLogos, safePlayer, safeText } from '../src/utils/sanitize.ts';
 
 test('keeps only text', () => {
     assert.equal(safeText('na'), 'na');
     // As a string, this one would throw an error
     for (const value of [{ toString: 1, valueOf: 1 }, ['na'], 5, null, undefined]) {
         assert.equal(safeText(value), '');
+    }
+});
+
+test('keeps only complete players', () => {
+    const player = { region: 'eu', name: 'Some One', tag: '1234' };
+    assert.deepEqual(safePlayer({ ...player, extra: 1 }), player);
+    for (const value of [undefined, null, 'a#b', {}, { ...player, tag: '' }, { ...player, name: ['a'] }]) {
+        assert.equal(safePlayer(value), null);
     }
 });
 

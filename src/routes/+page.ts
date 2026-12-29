@@ -1,11 +1,11 @@
 import { processMatches } from '../utils/match';
-import { safeText } from '../utils/sanitize';
+import { safePlayer } from '../utils/sanitize';
 import type { PageLoad } from './$types'
 import { updateAgents } from '../stores/Agents';
 import { updateMaps } from '../stores/Maps';
 
-const DEFAULT_PLAYER = { region: 'na', name: 'zeek', tag: '777' };
-const SAMPLE_PLAYER = 'sen z#5193';
+// Shown to everyone who is logged out, or has not searched for a player yet
+const DEFAULT_PLAYER: App.Player = { region: 'na', name: 'okeanos', tag: 'hana' };
 
 export const load: PageLoad = async ({ fetch, parent }) => {
 
@@ -14,47 +14,30 @@ export const load: PageLoad = async ({ fetch, parent }) => {
     const statsPromise = (async () => {
         const { supabase, user } = await parent();
 
-        // Logged in users get the matches of whoever was in the last match they sent to their output
-        let puuids: string[] = [];
-        let region = DEFAULT_PLAYER.region;
+        let lastPlayer: App.Player | null = null;
         let lastOutput: App.Output | null = null;
         if (user?.id) {
-            const { data, error } = await supabase
-                .schema('stats')
-                .from('users')
-                .select('current_match, current_preset')
-                .eq("user_id", user.id)
-                .maybeSingle();
+            const [{ data, error }, { data: auth }] = await Promise.all([
+                supabase
+                    .schema('stats')
+                    .from('users')
+                    .select('current_match, current_preset')
+                    .eq("user_id", user.id)
+                    .maybeSingle(),
+                // The user from the layout is from when the site was opened, so it misses later searches
+                supabase.auth.getUser()
+            ]);
 
             if (error) console.error('Failed to load the last match:', error);
             if (data?.current_match && data.current_preset) lastOutput = data as App.Output;
-
-            const lastMatch = data?.current_match as App.LocalMatch | null | undefined;
-            const players = lastMatch?.red_team?.players;
-            // Limited because each one is a search, and users can save anything as their last match
-            puuids = Array.isArray(players) ? players.slice(0, 5).map((p) => safeText(p?.puuid)) : [];
-            region = safeText(lastMatch?.region) || region;
+            lastPlayer = safePlayer((auth.user ?? user).user_metadata.last_player);
         }
 
-        const queries = puuids.length > 0
-            ? puuids.map((puuid) => new URLSearchParams({ region, puuid }))
-            : [new URLSearchParams(DEFAULT_PLAYER)];
-
-        for (const query of queries) {
-            const response = await fetch(`/api/match?${query}`);
+        for (const player of lastPlayer ? [lastPlayer, DEFAULT_PLAYER] : [DEFAULT_PLAYER]) {
+            const response = await fetch(`/api/match?${new URLSearchParams({ ...player })}`);
             if (response.ok) {
                 const stats: App.LocalMatch[] = await response.json();
-                const puuid = query.get('puuid');
-                const player = [...stats[0].red_team.players, ...stats[0].blue_team.players]
-                    .find((p) => p.puuid === puuid);
-
-                return {
-                    stats,
-                    player: player ? `${player.name}#${player.tag}` : `${DEFAULT_PLAYER.name}#${DEFAULT_PLAYER.tag}`,
-                    region,
-                    lastOutput,
-                    notice: response.headers.get('x-match-notice') ?? ''
-                };
+                return { stats, player, lastOutput, notice: response.headers.get('x-match-notice') ?? '' };
             }
             // Only "not found" is specific to this player, anything else would fail for the next one too
             if (response.status !== 404) break;
@@ -63,8 +46,8 @@ export const load: PageLoad = async ({ fetch, parent }) => {
         const sample = await fetch('/ref.json');
         return {
             stats: processMatches(await sample.json()),
-            player: SAMPLE_PLAYER,
-            region,
+            // Not the player in the sample, so that reloading tries the right one again
+            player: lastPlayer ?? DEFAULT_PLAYER,
             lastOutput,
             notice: 'Showing sample data because live matches could not be loaded.'
         };

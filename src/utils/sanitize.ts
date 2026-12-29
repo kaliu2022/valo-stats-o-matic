@@ -7,6 +7,13 @@ export function safeText(value: unknown): string {
     return typeof value === 'string' ? value : '';
 }
 
+/** Null for everything that is not a complete player. */
+export function safePlayer(value: unknown): App.Player | null {
+    const { region, name, tag } = (value ?? {}) as Record<string, unknown>;
+    const player = { region: safeText(region), name: safeText(name), tag: safeText(tag) };
+    return player.region && player.name && player.tag ? player : null;
+}
+
 /** Leaves out everything that is not a hex color, which could otherwise add its own CSS to the page. */
 export function safeColors(colors: Partial<App.ColorPreset>): Partial<App.ColorPreset> {
     return Object.fromEntries(

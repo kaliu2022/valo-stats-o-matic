@@ -15,7 +15,7 @@ This site is live at https://valostats.kaliux.dev
 - Customize every color, then save presets and share them with a code
 - Send the scoreboard to an output page that updates live in OBS or vMix
 - See when you have changes that aren't on the output page yet
-- Reopen the editor with the last scoreboard you sent
+- Reopen the editor with the last scoreboard you sent and the last player you searched for
 
 | Teams                                           | Colors                                                          | Presets                             |
 | ----------------------------------------------- | --------------------------------------------------------------- | ----------------------------------- |

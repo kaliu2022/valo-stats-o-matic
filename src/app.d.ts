@@ -226,6 +226,13 @@ declare global {
 			team: string;
 		}
 
+		// Someone to search for
+		interface Player {
+			region: string;
+			name: string;
+			tag: string;
+		}
+
 		interface LocalMatch {
 			index: number;
 			match_id: string;

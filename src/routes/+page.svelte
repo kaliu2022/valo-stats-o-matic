@@ -38,7 +38,7 @@
     let region = 'na';
     let search = '';
     // Whose matches are shown, which stays the same while typing a new search
-    let player = { name: '', tag: '', region };
+    let player: App.Player = { name: '', tag: '', region };
     let notice = '';
 
     // What the output page shows right now, as far as this page knows
@@ -62,19 +62,28 @@
               ? ('sent' as const)
               : ('changed' as const);
 
-    function searchPlayer() {
+    async function searchPlayer() {
         const [name, tag, ...rest] = search.split('#').map((part) => part.trim());
         if (!name || !tag || rest.length > 0) {
             notify('error', 'Enter the player as Name#Tag, for example Player#1234.');
             return;
         }
-        return loadMatches({ name, tag, region });
+        const query = { name, tag, region };
+        if (await loadMatches(query)) await rememberPlayer(query);
     }
 
-    async function loadMatches(query: typeof player) {
+    /** Saved with the account, so that the editor opens with this player next time, on any device. */
+    async function rememberPlayer(last_player: App.Player) {
+        if (!user) return;
+        const { error } = await supabase.auth.updateUser({ data: { last_player } });
+        if (error) console.error('Could not remember the player:', error);
+    }
+
+    /** Returns whether it worked. */
+    async function loadMatches(query: App.Player): Promise<boolean> {
         searching = true;
         try {
-            const response = await fetch(`/api/match?${new URLSearchParams(query)}`);
+            const response = await fetch(`/api/match?${new URLSearchParams({ ...query })}`);
             if (!response.ok) {
                 const body = await response.json().catch(() => null);
                 throw new Error(body?.error ?? 'Failed to load matches, please try again later.');
@@ -83,9 +92,11 @@
             selected = 0;
             player = query;
             notice = response.headers.get('x-match-notice') ?? '';
+            return true;
         } catch (error) {
             console.error(error);
             notify('error', error instanceof Error ? error.message : String(error));
+            return false;
         } finally {
             searching = false;
         }
@@ -158,10 +169,9 @@
         try {
             const result = await data.statsPromise;
             matches = result.stats;
-            search = result.player;
-            region = REGIONS.includes(result.region) ? result.region : 'na';
-            const [name, tag] = result.player.split('#');
-            player = { name, tag, region };
+            region = REGIONS.includes(result.player.region) ? result.player.region : 'na';
+            player = { ...result.player, region };
+            search = `${player.name}#${player.tag}`;
             notice = result.notice;
             if (result.lastOutput) restore(result.lastOutput);
         } catch (error) {
