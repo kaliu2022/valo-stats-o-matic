@@ -1,6 +1,6 @@
 # Valorant Stats
 
-A scoreboard for Valorant custom games, made for broadcasts. It shows a player's recent custom games in the style of an official end-of-match screen, ready to use in OBS.
+A broadcast scoreboard for Valorant custom games. Search for a player, pick one of their recent games, and show it in OBS or vMix in the style of an official end-of-match screen.
 
 This site is live at https://valostats.kaliux.dev
 
@@ -13,25 +13,27 @@ This site is live at https://valostats.kaliux.dev
 - Upload team, event and sponsor logos
 - Show or hide the logos and the map picture
 - Customize every color, then save presets and share them with a code
-- Send the scoreboard to an output page that updates live in OBS
-- See whether the output is up to date or has changes you haven't sent
-- Continue where you left off: the editor reopens with the last scoreboard you sent
+- Send the scoreboard to an output page that updates live in OBS or vMix
+- See when you have changes that aren't on the output page yet
+- Reopen the editor with the last scoreboard you sent
 
-| Teams | Colors | Presets |
-| --- | --- | --- |
+| Teams                                           | Colors                                                          | Presets                             |
+| ----------------------------------------------- | --------------------------------------------------------------- | ----------------------------------- |
 | ![Team names and logo uploads](docs/teams.webp) | ![Color picker with a swatch for every color](docs/colors.webp) | ![Color presets](docs/presets.webp) |
 
-## Using it in OBS
+## Using it in OBS or vMix
 
 ![The output page over a stream background, which shows through the top half of the scoreboard](docs/output.webp)
 
-1. Log in with Discord, set up the scoreboard and press **Send to output**.
-2. Press **Open output** and copy the address of the page that opens.
-3. In OBS, add a **Browser** source with that address, 1920 wide and 1080 high.
+1. Log in with Discord, set up the scoreboard and press **Send to Output**.
+2. Press **Open Output** and copy the address of the page that opens.
+3. Add that address as a **Browser** source in OBS or a **Web Browser** input in vMix, and set the size to 1920x1080.
 
-From then on, **Send to output** updates OBS by itself. The page has no background, and the top half of the scoreboard is slightly see-through, so your scene shows behind it. OBS 31 or newer is needed.
+After that, pressing **Send to Output** updates the scoreboard in OBS or vMix. You need OBS 31 or newer.
 
-Output pages are public: anyone who knows your Discord username or ID can open yours.
+The address contains your account ID, so it stays the same if you change your Discord username. Older addresses use your username. They still work, but if you change your username, they stop working the next time you log in, so replace them if you have any.
+
+Output pages are public, so anyone with the link can open yours.
 
 ## Credits
 
