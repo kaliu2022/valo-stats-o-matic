@@ -1,56 +1,60 @@
-import { processMatches } from '../utils/match';
+import { sameOutput } from '../utils/output';
 import { safePlayer } from '../utils/sanitize';
 import type { PageLoad } from './$types'
 import { updateAgents } from '../stores/Agents';
 import { updateMaps } from '../stores/Maps';
 
-// Shown to everyone who is logged out, or has not searched for a player yet
-const DEFAULT_PLAYER: App.Player = { region: 'na', name: 'okeanos', tag: 'hana' };
+interface EditorState {
+    stats: App.LocalMatch[];
+    // Whose matches these are
+    player: App.Player | null;
+    lastOutput: App.Output | null;
+    notice: string;
+}
+
+const EMPTY: EditorState = { stats: [], player: null, lastOutput: null, notice: '' };
 
 export const load: PageLoad = async ({ fetch, parent }) => {
 
     await Promise.all([updateMaps(), updateAgents()]);
 
-    const statsPromise = (async () => {
+    // Continues with the last match that was sent. Everyone else starts without any matches.
+    const statsPromise = (async (): Promise<EditorState> => {
         const { supabase, user } = await parent();
+        if (!user) return EMPTY;
 
-        let lastPlayer: App.Player | null = null;
-        let lastOutput: App.Output | null = null;
-        if (user?.id) {
-            const [{ data, error }, { data: auth }] = await Promise.all([
-                supabase
-                    .schema('stats')
-                    .from('users')
-                    .select('current_match, current_preset')
-                    .eq("user_id", user.id)
-                    .maybeSingle(),
-                // The user from the layout is from when the site was opened, so it misses later searches
-                supabase.auth.getUser()
-            ]);
+        const { data, error } = await supabase
+            .schema('stats')
+            .from('users')
+            .select('current_match, current_preset')
+            .eq("user_id", user.id)
+            .maybeSingle();
 
-            if (error) console.error('Failed to load the last match:', error);
-            if (data?.current_match && data.current_preset) lastOutput = data as App.Output;
-            lastPlayer = safePlayer((auth.user ?? user).user_metadata.last_player);
+        if (error) {
+            console.error('Failed to load the last match:', error);
+            return { ...EMPTY, notice: 'The last match you sent could not be loaded. Reload the page to try again.' };
         }
 
-        for (const player of lastPlayer ? [lastPlayer, DEFAULT_PLAYER] : [DEFAULT_PLAYER]) {
+        // What was saved can have any shape, and something broken is not even the same as itself
+        const lastOutput = data as App.Output | null;
+        if (!lastOutput || !sameOutput(lastOutput, lastOutput)) return EMPTY;
+
+        const player = safePlayer(lastOutput.current_match.player);
+        if (!player) return { ...EMPTY, lastOutput };
+
+        // The sent match can be shown without the other ones, so a failure here is only a notice
+        let reason = 'Please try again later.';
+        try {
             const response = await fetch(`/api/match?${new URLSearchParams({ ...player })}`);
             if (response.ok) {
                 const stats: App.LocalMatch[] = await response.json();
                 return { stats, player, lastOutput, notice: response.headers.get('x-match-notice') ?? '' };
             }
-            // Only "not found" is specific to this player, anything else would fail for the next one too
-            if (response.status !== 404) break;
+            reason = (await response.json()).error ?? reason;
+        } catch (error) {
+            console.error('Failed to load the matches of the last player:', error);
         }
-
-        const sample = await fetch('/ref.json');
-        return {
-            stats: processMatches(await sample.json()),
-            // Not the player in the sample, so that reloading tries the right one again
-            player: lastPlayer ?? DEFAULT_PLAYER,
-            lastOutput,
-            notice: 'Showing sample data because live matches could not be loaded.'
-        };
+        return { stats: [], player, lastOutput, notice: `Only showing the last match you sent. ${reason}` };
     })();
 
     // The page handles this in onMount. Without this, a failure while the server renders the page would

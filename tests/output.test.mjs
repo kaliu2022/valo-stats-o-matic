@@ -12,7 +12,7 @@ const all = { teamLogos: true, event: true, sponsor: true, map: true };
 
 const build = (changes = {}) => {
     const input = { match, names, colors, logos, layers: all, ...changes };
-    return buildOutput(input.match, input.names, input.colors, input.logos, input.layers);
+    return buildOutput(input.match, input.names, input.colors, input.logos, input.layers, input.player);
 };
 
 // Like the database, which does not keep the order of keys
@@ -26,7 +26,19 @@ test('an output is still the same after being saved', () => {
     assert.ok(sameOutput(build(), reorder(JSON.parse(JSON.stringify(build())))));
 });
 
+test('the player is saved with the match', () => {
+    const saved = (output) => JSON.parse(JSON.stringify(output)).current_match;
+    const player = { region: 'eu', name: 'Some One', tag: '1234' };
+    assert.deepEqual(saved(build({ player })).player, player);
+
+    // A restored match already has a player, which must not stay when it is not the current one
+    const other = { ...player, name: 'Other' };
+    assert.deepEqual(saved(build({ match: { ...match, player: other }, player })).player, player);
+    assert.ok(!('player' in saved(build())));
+});
+
 test('ignores what can not be seen', () => {
+    assert.ok(sameOutput(build(), build({ player: { region: 'eu', name: 'Some One', tag: '1234' } })));
     assert.ok(sameOutput(build(), build({ match: { ...match, index: 4 } })));
     assert.ok(sameOutput(build(), build({ colors: { ...colors, preset_id: 1, globaltextcolor: '#FFFFFF' } })));
 });

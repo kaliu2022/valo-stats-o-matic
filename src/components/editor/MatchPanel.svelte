@@ -5,18 +5,27 @@
 
     export let matches: App.LocalMatch[];
     export let selected: number;
-    export let player: string;
+    // Null if nobody was searched for, or if the only match was sent without saving its player
+    export let player: App.Player | null;
     export let notice: string;
     export let searching: boolean;
     export let onrefresh: () => void;
 </script>
 
-<div class="flex items-center justify-between gap-3">
-    <p class="min-w-0 truncate text-sm text-muted">Custom games of <span class="font-bold text-fg">{player}</span></p>
-    <button type="button" class="btn p-2" aria-label="Reload matches" title="Reload matches" disabled={searching} on:click={onrefresh}>
-        <span class={searching ? 'animate-spin' : ''}><Icon name="refresh" size={16} /></span>
-    </button>
-</div>
+{#if player}
+    <div class="flex items-center justify-between gap-3">
+        <p class="min-w-0 truncate text-sm text-muted">
+            Custom games of <span class="font-bold text-fg">{player.name}#{player.tag}</span>
+        </p>
+        <button type="button" class="btn p-2" aria-label="Reload matches" title="Reload matches" disabled={searching} on:click={onrefresh}>
+            <span class={searching ? 'animate-spin' : ''}><Icon name="refresh" size={16} /></span>
+        </button>
+    </div>
+{:else if matches.length > 0}
+    <p class="text-sm text-muted">The last match you sent. Search for a player to see more.</p>
+{:else}
+    <p class="text-sm text-muted">Matches show up here after you search for a player.</p>
+{/if}
 
 {#if notice}
     <p class="rounded border-l-2 border-accent bg-raised px-3 py-2 text-sm">{notice}</p>

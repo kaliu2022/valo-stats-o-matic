@@ -27,7 +27,8 @@ export function buildOutput(
     names: { left: string; right: string },
     colors: App.ColorPreset,
     logos: App.Logos,
-    layers: App.Layers
+    layers: App.Layers,
+    player?: App.Player
 ): App.Output {
     const shown: App.Logos = {};
     if (layers.teamLogos && logos.left) shown.left = logos.left;
@@ -41,7 +42,8 @@ export function buildOutput(
             blue_team: { ...match.blue_team, team_name: names.left.slice(0, 5) },
             red_team: { ...match.red_team, team_name: names.right.slice(0, 5) },
             logos: shown,
-            hideMap: !layers.map
+            hideMap: !layers.map,
+            player
         },
         current_preset: colors
     };

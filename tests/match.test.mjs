@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { processMatches } from '../src/utils/match.ts';
 
-const load = () => JSON.parse(readFileSync(new URL('../static/ref.json', import.meta.url), 'utf8'));
+const load = () => JSON.parse(readFileSync(new URL('./ref.json', import.meta.url), 'utf8'));
 
 test('turns the sample data into displayable matches', () => {
     const matches = processMatches(load());

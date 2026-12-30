@@ -37,8 +37,9 @@
 
     let region = 'na';
     let search = '';
-    // Whose matches are shown, which stays the same while typing a new search
-    let player: App.Player = { name: '', tag: '', region };
+    // Whose matches are shown, which stays the same while typing a new search. Null before the first
+    // search, and for a sent match that was saved without its player.
+    let player: App.Player | null = null;
     let notice = '';
 
     // What the output page shows right now, as far as this page knows
@@ -47,7 +48,9 @@
     $: ({ supabase, user } = data);
     $: panel = panelOf($page.url);
     $: match = matches[selected] as App.LocalMatch | undefined;
-    $: output = match && buildOutput(match, { left: leftName, right: rightName }, $currentColor, $logos, $layers);
+    $: output =
+        match &&
+        buildOutput(match, { left: leftName, right: rightName }, $currentColor, $logos, $layers, player ?? undefined);
 
     // The username works too, but it can change and then belong to someone else
     $: outputUrl = user ? `/${user.id}/output` : undefined;
@@ -68,19 +71,10 @@
             notify('error', 'Enter the player as Name#Tag, for example Player#1234.');
             return;
         }
-        const query = { name, tag, region };
-        if (await loadMatches(query)) await rememberPlayer(query);
+        await loadMatches({ name, tag, region });
     }
 
-    /** Saved with the account, so that the editor opens with this player next time, on any device. */
-    async function rememberPlayer(last_player: App.Player) {
-        if (!user) return;
-        const { error } = await supabase.auth.updateUser({ data: { last_player } });
-        if (error) console.error('Could not remember the player:', error);
-    }
-
-    /** Returns whether it worked. */
-    async function loadMatches(query: App.Player): Promise<boolean> {
+    async function loadMatches(query: App.Player) {
         searching = true;
         try {
             const response = await fetch(`/api/match?${new URLSearchParams({ ...query })}`);
@@ -92,11 +86,9 @@
             selected = 0;
             player = query;
             notice = response.headers.get('x-match-notice') ?? '';
-            return true;
         } catch (error) {
             console.error(error);
             notify('error', error instanceof Error ? error.message : String(error));
-            return false;
         } finally {
             searching = false;
         }
@@ -129,9 +121,6 @@
 
     /** Continues with what was sent last, instead of starting over with the default names and colors. */
     function restore(sent: App.Output) {
-        // What was saved can have any shape, and something broken is not even the same as itself
-        if (!sameOutput(sent, sent)) return;
-
         lastOutput = sent;
         leftName = sent.current_match.blue_team.team_name;
         rightName = sent.current_match.red_team.team_name;
@@ -169,9 +158,11 @@
         try {
             const result = await data.statsPromise;
             matches = result.stats;
-            region = REGIONS.includes(result.player.region) ? result.player.region : 'na';
-            player = { ...result.player, region };
-            search = `${player.name}#${player.tag}`;
+            if (result.player) {
+                region = REGIONS.includes(result.player.region) ? result.player.region : 'na';
+                player = { ...result.player, region };
+                search = `${player.name}#${player.tag}`;
+            }
             notice = result.notice;
             if (result.lastOutput) restore(result.lastOutput);
         } catch (error) {
@@ -219,7 +210,7 @@
             {:else if panel === 'presets'}
                 <PresetsPanel {supabase} userid={user?.id} />
             {:else}
-                <MatchPanel {matches} bind:selected player={player.name} {notice} {searching} onrefresh={() => loadMatches(player)} />
+                <MatchPanel {matches} bind:selected {player} {notice} {searching} onrefresh={() => player && loadMatches(player)} />
             {/if}
         </section>
 
@@ -229,6 +220,11 @@
             {:else if loading}
                 <div class="flex aspect-[1253/711] w-full animate-pulse items-center justify-center rounded bg-panel text-muted">
                     Loading matches…
+                </div>
+            {:else}
+                <div class="flex aspect-[1253/711] w-full flex-col items-center justify-center gap-3 rounded border border-dashed border-line p-6 text-center">
+                    <h2 class="heading text-3xl">No match selected</h2>
+                    <p class="text-muted">Search for a Riot ID to see their recent custom games.</p>
                 </div>
             {/if}
         </section>

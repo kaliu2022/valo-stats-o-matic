@@ -244,6 +244,8 @@ declare global {
 			// Only on matches that were sent to the output page
 			logos?: Logos;
 			hideMap?: boolean;
+			// Whose matches it was picked from. Missing on matches that were sent before this was saved.
+			player?: Player;
 		}
 
 		// What gets saved for the output page
